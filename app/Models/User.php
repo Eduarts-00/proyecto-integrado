@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Hash;
 
 /**
  * ============================================================================
@@ -19,6 +20,18 @@ use Illuminate\Notifications\Notifiable;
 class User extends Authenticatable
 {
     use HasFactory, Notifiable;
+
+    /**
+     * Credenciales temporales automáticas asignadas al crear un nuevo usuario.
+     * Al iniciar sesión con estas claves iniciales, el sistema exige actualizarlas.
+     */
+    public const DEFAULT_TEMP_PASSWORD = 'farmacia123';
+    public const DEFAULT_TEMP_PIN = '1234';
+
+    private ?string $checkedTempPasswordHash = null;
+    private bool $cachedRequiresPasswordChange = false;
+    private ?string $checkedTempPinQfHash = null;
+    private bool $cachedHasDefaultQfPin = false;
 
     /* ------------------------------------------------------------------------
      * BLOQUE 1: Configuración de Tabla, Clave Primaria y Atributos Asignables
@@ -103,6 +116,43 @@ class User extends Authenticatable
     public function getNameAttribute(): string
     {
         return $this->nombre_completo;
+    }
+
+    /**
+     * Determina si el funcionario aún mantiene la contraseña temporal automática ("farmacia123")
+     * y por lo tanto debe actualizarla obligatoriamente en su primer ingreso.
+     */
+    public function getRequiereCambioClaveAttribute(): bool
+    {
+        if (empty($this->password_hash)) {
+            return false;
+        }
+
+        if ($this->checkedTempPasswordHash === $this->password_hash) {
+            return $this->cachedRequiresPasswordChange;
+        }
+
+        $this->checkedTempPasswordHash = $this->password_hash;
+
+        return $this->cachedRequiresPasswordChange = Hash::check(self::DEFAULT_TEMP_PASSWORD, $this->password_hash);
+    }
+
+    /**
+     * Determina si un Químico Farmacéutico aún mantiene el PIN sanitario inicial automático ("1234").
+     */
+    public function getTienePinQfTemporalAttribute(): bool
+    {
+        if ($this->role !== 'quimico_farmaceutico' || empty($this->pin_qf)) {
+            return false;
+        }
+
+        if ($this->checkedTempPinQfHash === $this->pin_qf) {
+            return $this->cachedHasDefaultQfPin;
+        }
+
+        $this->checkedTempPinQfHash = $this->pin_qf;
+
+        return $this->cachedHasDefaultQfPin = Hash::check(self::DEFAULT_TEMP_PIN, $this->pin_qf);
     }
 
     /* ------------------------------------------------------------------------

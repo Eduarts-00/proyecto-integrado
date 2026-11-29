@@ -8,6 +8,12 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         body { font-family: 'Inter', sans-serif; }
+        @keyframes shake-error {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-4px); }
+            40%, 80% { transform: translateX(4px); }
+        }
+        .animate-shake { animation: shake-error 0.32s ease-in-out; }
     </style>
 </head>
 <body class="min-h-screen flex flex-col lg:flex-row bg-[#F8FAFC] text-[#0F172A]">
@@ -74,22 +80,27 @@
                     <label class="block text-xs font-semibold text-slate-700 mb-1.5">RUT Profesional</label>
                     <div class="relative">
                         <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-xs">👤</span>
-                        <input type="text" name="rut" value="{{ old('rut') }}" required
-                               minlength="3" maxlength="80"
+                        <input type="text" id="login-input-rut" name="rut" value="{{ old('rut') }}" required
+                               minlength="11" maxlength="12"
+                               autocomplete="off"
                                placeholder="Ej: 12.345.678-5"
-                               class="w-full pl-9 pr-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:border-[#1E40AF] focus:ring-2 focus:ring-blue-500/20 outline-none">
+                               class="w-full pl-9 pr-3.5 py-2.5 text-sm rounded-lg border {{ $errors->has('rut') ? '!border-red-500 !bg-red-50/50 !text-red-900' : 'border-slate-300' }} focus:border-[#1E40AF] focus:ring-2 focus:ring-blue-500/20 outline-none font-mono">
                     </div>
+                    <p id="login-rut-error" class="{{ $errors->has('rut') ? '' : 'hidden' }} mt-1 text-[11px] font-semibold text-red-600">
+                        {{ $errors->first('rut') ? '✕ ' . $errors->first('rut') : '' }}
+                    </p>
                 </div>
 
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 mb-1.5">Contraseña</label>
                     <div class="relative">
                         <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-xs">🔑</span>
-                        <input type="password" name="password" required
+                        <input type="password" id="login-input-password" name="password" required
                                minlength="4" maxlength="32"
                                placeholder="••••••••"
                                class="w-full pl-9 pr-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:border-[#1E40AF] focus:ring-2 focus:ring-blue-500/20 outline-none">
                     </div>
+                    <p id="login-password-error" class="hidden mt-1 text-[11px] font-semibold text-red-600"></p>
                 </div>
 
                 <button type="submit"
@@ -221,6 +232,152 @@
                 if (pinInput) pinInput.focus();
             }, 60);
         }
+
+        // Formateador en vivo de RUT Chileno (puntos y guion automáticos + validación Módulo 11 en rojo)
+        const DEMO_RUT_WHITELIST = ['112223334', '18455120K', '098765432', '98765432', '101112223', '154328765'];
+
+        function calculateRutDv(num) {
+            let suma = 0, multiplo = 2, n = parseInt(num, 10);
+            while (n > 0) {
+                suma += (n % 10) * multiplo;
+                n = Math.floor(n / 10);
+                multiplo = (multiplo === 7) ? 2 : multiplo + 1;
+            }
+            const resto = 11 - (suma % 11);
+            if (resto === 11) return '0';
+            if (resto === 10) return 'K';
+            return String(resto);
+        }
+
+        function formatRutLive(rawValue) {
+            let raw = String(rawValue || '').toUpperCase().replace(/[^0-9K]/g, '');
+            if (!raw) return '';
+            const endsWithK = raw.endsWith('K') && raw.length >= 2;
+            let digitsOnly = raw.replace(/K/g, '');
+            if (endsWithK) {
+                raw = digitsOnly.slice(0, 8) + 'K';
+            } else {
+                raw = digitsOnly.slice(0, 9);
+            }
+            if (raw.length <= 1) return raw;
+            const body = raw.slice(0, -1);
+            const dv = raw.slice(-1);
+            return body.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + '-' + dv;
+        }
+
+        function validateLoginRut(value) {
+            const clean = String(value || '').toUpperCase().replace(/[^0-9K]/g, '');
+            if (!clean) return { valid: false, message: 'Ingrese su RUT profesional (ej: 12.345.678-5).' };
+            if (clean.length < 8) return { valid: false, message: 'RUT incompleto: debe tener 7 u 8 dígitos más el verificador.' };
+            if (clean.length > 9) return { valid: false, message: 'El RUT excede la cantidad máxima de dígitos.' };
+            const body = clean.slice(0, -1), dv = clean.slice(-1);
+            if (!/^\d+$/.test(body)) return { valid: false, message: 'Formato de RUT inválido.' };
+            const bodyInt = parseInt(body, 10);
+            if (bodyInt < 1000000 || bodyInt > 99999999) return { valid: false, message: 'Ingrese un RUT chileno real.' };
+            if (DEMO_RUT_WHITELIST.includes(clean)) return { valid: true, message: '' };
+            if (calculateRutDv(bodyInt) !== dv) return { valid: false, message: 'RUT inválido: el dígito verificador no corresponde.' };
+            return { valid: true, message: '' };
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            const rutInput = document.getElementById('login-input-rut');
+            const rutErr = document.getElementById('login-rut-error');
+            const passInput = document.getElementById('login-input-password');
+            const passErr = document.getElementById('login-password-error');
+            const loginForm = rutInput ? rutInput.closest('form') : null;
+
+            function markRutState(isValid, msg, shake = false) {
+                if (!rutInput || !rutErr) return;
+                if (!isValid) {
+                    rutInput.classList.remove('!border-emerald-500', '!bg-emerald-50/20');
+                    rutInput.classList.add('!border-red-500', '!bg-red-50/50', '!text-red-900');
+                    rutInput.setAttribute('aria-invalid', 'true');
+                    rutErr.textContent = '✕ ' + msg;
+                    rutErr.classList.remove('hidden');
+                    if (shake) {
+                        rutInput.classList.remove('animate-shake');
+                        void rutInput.offsetWidth;
+                        rutInput.classList.add('animate-shake');
+                    }
+                } else {
+                    rutInput.classList.remove('!border-red-500', '!bg-red-50/50', '!text-red-900', 'animate-shake');
+                    rutInput.removeAttribute('aria-invalid');
+                    if (rutInput.value.trim() !== '') {
+                        rutInput.classList.add('!border-emerald-500', '!bg-emerald-50/20');
+                    }
+                    rutErr.textContent = '';
+                    rutErr.classList.add('hidden');
+                }
+            }
+
+            if (rutInput) {
+                if (rutInput.value) rutInput.value = formatRutLive(rutInput.value);
+
+                rutInput.addEventListener('keydown', function(e) {
+                    if (e.key === 'Backspace' && this.selectionStart === this.selectionEnd && this.selectionStart > 0) {
+                        const prev = this.value[this.selectionStart - 1];
+                        if (prev === '.' || prev === '-') {
+                            this.setSelectionRange(this.selectionStart - 1, this.selectionStart - 1);
+                        }
+                    }
+                });
+
+                rutInput.addEventListener('input', function() {
+                    const pos = this.selectionStart || 0;
+                    const rawBefore = this.value.slice(0, pos).replace(/[^0-9kK]/g, '').length;
+                    const formatted = formatRutLive(this.value);
+                    this.value = formatted;
+
+                    let newPos = 0, seen = 0;
+                    while (newPos < formatted.length && seen < rawBefore) {
+                        if (/[0-9K]/i.test(formatted[newPos])) seen++;
+                        newPos++;
+                    }
+                    this.setSelectionRange(newPos, newPos);
+
+                    const cleanLen = formatted.replace(/[^0-9K]/g, '').length;
+                    if (cleanLen >= 8) {
+                        const check = validateLoginRut(formatted);
+                        markRutState(check.valid, check.message, false);
+                    } else if (this.getAttribute('aria-invalid') === 'true') {
+                        markRutState(false, 'RUT incompleto: debe tener 7 u 8 dígitos más el verificador.', false);
+                    } else {
+                        this.classList.remove('!border-emerald-500', '!bg-emerald-50/20');
+                    }
+                });
+
+                rutInput.addEventListener('blur', function() {
+                    if (this.value.trim() !== '') {
+                        const check = validateLoginRut(this.value);
+                        markRutState(check.valid, check.message, false);
+                    }
+                });
+            }
+
+            if (loginForm) {
+                loginForm.setAttribute('novalidate', 'novalidate');
+                loginForm.addEventListener('submit', function(e) {
+                    let ok = true;
+                    const check = validateLoginRut(rutInput ? rutInput.value : '');
+                    if (!check.valid) {
+                        markRutState(false, check.message, true);
+                        ok = false;
+                    }
+                    if (passInput && passInput.value.trim().length < 4) {
+                        passInput.classList.add('!border-red-500', '!bg-red-50/50', 'animate-shake');
+                        if (passErr) {
+                            passErr.textContent = '✕ Ingrese su contraseña (mínimo 4 caracteres).';
+                            passErr.classList.remove('hidden');
+                        }
+                        ok = false;
+                    }
+                    if (!ok) {
+                        e.preventDefault();
+                        return false;
+                    }
+                });
+            }
+        });
     </script>
 </body>
 </html>

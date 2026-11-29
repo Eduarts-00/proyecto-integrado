@@ -334,16 +334,26 @@ class SaleController extends Controller
      */
     public function requestPrescriptionQueue(Request $request)
     {
+        session()->flash('open_modal', 'modal-cola-isp');
+
         $data = $request->validate([
             'id_medicamento' => ['required', 'integer', 'min:1', 'max:2147483647', 'exists:medicamentos,id_medicamento'],
-            'rut_paciente' => ['required', 'string', 'min:8', 'max:15'],
-            'rut_medico' => ['required', 'string', 'min:8', 'max:15'],
+            'rut_paciente' => ['required', 'string', 'min:8', 'max:12'],
+            'rut_medico' => ['required', 'string', 'min:8', 'max:12'],
             'folio_receta' => ['required', 'string', 'min:4', 'max:30', 'regex:/^[A-Za-z0-9\-_]+$/'],
         ]);
 
         if (! RutValidator::validate($data['rut_paciente']) || ! RutValidator::validate($data['rut_medico'])) {
-            return back()->withInput()->with('error', 'El RUN del paciente o del médico prescriptor no es válido (Módulo 11).');
+            $badField = ! RutValidator::validate($data['rut_paciente']) ? 'rut_paciente' : 'rut_medico';
+
+            return back()
+                ->withInput()
+                ->with('open_modal', 'modal-cola-isp')
+                ->with('error_field', $badField)
+                ->with('error', 'El RUN del paciente o del médico prescriptor no es válido (Módulo 11).');
         }
+
+        session()->forget('open_modal');
 
         $med = Medication::findOrFail($data['id_medicamento']);
         $loteFefo = $this->inventoryService->getFefoBatch($med->id_medicamento, 'VITRINA');
@@ -452,7 +462,15 @@ class SaleController extends Controller
                 ], $status);
             }
 
-            return redirect()->route('pos.index')->with('error', $e->getMessage());
+            $redirect = redirect()->route('pos.index')
+                ->withInput($request->except('autorizacion_isp.pin_qf'))
+                ->with('error', $e->getMessage());
+
+            if ($request->has('autorizacion_isp')) {
+                $redirect->with('open_modal', 'modal-qf-pin');
+            }
+
+            return $redirect;
         } catch (\Exception $e) {
             Log::error('Fallo en transacción transaccional POS', [
                 'user' => Auth::id(),

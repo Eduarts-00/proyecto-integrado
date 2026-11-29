@@ -6,6 +6,10 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
+    /**
+     * Agrega soporte para tipo de documento (BOLETA / FACTURA), datos cifrados del receptor
+     * y respaldo del nombre/código del producto en el detalle de venta.
+     */
     public function up(): void
     {
         Schema::table('ventas', function (Blueprint $table) {

@@ -133,12 +133,13 @@
                         <input type="password"
                                id="new_password"
                                name="password"
+                               data-strong-password="1"
                                required
                                minlength="8"
                                maxlength="32"
                                autocomplete="new-password"
                                oninput="checkPasswordPolicy()"
-                               placeholder="8 a 32 caracteres"
+                               placeholder="8 a 32 caracteres (mín. 1 mayúscula y 1 número)"
                                class="password-toggle-input w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:border-[#1E40AF] outline-none">
                     </div>
 
@@ -169,6 +170,14 @@
                             <span class="font-mono-code font-bold" id="rule-length-icon">•</span>
                             <span>Longitud entre 8 y 32 caracteres</span>
                         </div>
+                        <div id="rule-upper" class="flex items-center gap-1.5 text-slate-500">
+                            <span class="font-mono-code font-bold" id="rule-upper-icon">•</span>
+                            <span>Al menos una letra mayúscula (A-Z)</span>
+                        </div>
+                        <div id="rule-number" class="flex items-center gap-1.5 text-slate-500">
+                            <span class="font-mono-code font-bold" id="rule-number-icon">•</span>
+                            <span>Al menos un número (0-9)</span>
+                        </div>
                         <div id="rule-match" class="flex items-center gap-1.5 text-slate-500">
                             <span class="font-mono-code font-bold" id="rule-match-icon">•</span>
                             <span>Coincidencia en ambos campos</span>
@@ -183,6 +192,51 @@
                     </button>
                 </div>
             </form>
+
+            @if($user->role === 'quimico_farmaceutico')
+                <!-- Bloque Exclusivo Químico Farmacéutico: Gestión Personal de PIN Criptográfico ISP (SoD) -->
+                <div class="border-t border-slate-200 bg-emerald-50/40">
+                    <div class="px-6 py-3.5 border-b border-emerald-200/70">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-900">
+                            Firma Sanitaria ISP — Actualizar PIN Criptográfico Personal (D.S. 404/405)
+                        </h3>
+                        <p class="text-[11px] text-emerald-800 mt-0.5">
+                            Por Segregación de Funciones (SoD), este PIN es secreto, intransferible y ni siquiera el Administrador puede modificarlo.
+                        </p>
+                    </div>
+                    <form action="{{ route('perfil.pin_qf') }}" method="POST" class="p-6 space-y-4 text-xs">
+                        @csrf
+                        @method('PUT')
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Contraseña Actual <span class="text-red-600">*</span></label>
+                                <input type="password" name="current_password_qf" required minlength="4" maxlength="64"
+                                       placeholder="Validar identidad"
+                                       class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white outline-none focus:border-emerald-700">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-emerald-900 mb-1">Nuevo PIN Q.F. (4-6 dígitos) <span class="text-red-600">*</span></label>
+                                <input type="password" name="pin_qf" required inputmode="numeric" minlength="4" maxlength="6" pattern="^[0-9]{4,6}$"
+                                       oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)"
+                                       placeholder="••••"
+                                       class="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-mono-code font-bold text-center outline-none focus:border-emerald-700">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-emerald-900 mb-1">Confirmar PIN Q.F. <span class="text-red-600">*</span></label>
+                                <input type="password" name="pin_qf_confirmation" required inputmode="numeric" minlength="4" maxlength="6" pattern="^[0-9]{4,6}$"
+                                       oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)"
+                                       placeholder="••••"
+                                       class="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-mono-code font-bold text-center outline-none focus:border-emerald-700">
+                            </div>
+                        </div>
+                        <div class="flex justify-end">
+                            <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold shadow-2xs transition">
+                                Actualizar PIN de Firma Sanitaria
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            @endif
         </div>
 
     </div>
@@ -203,7 +257,7 @@
             </span>
         </div>
 
-        <div class="overflow-x-auto max-h-72">
+        <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
                 <thead>
                     <tr class="border-b border-slate-200 text-[10px] font-bold uppercase text-slate-400 bg-slate-50/40 whitespace-nowrap">
@@ -214,7 +268,7 @@
                         <th class="py-2.5 px-5">Terminal / IP</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100 text-xs">
+                <tbody data-paginate-size="10" data-paginate-label="registros de actividad" class="divide-y divide-slate-100 text-xs">
                     @forelse($misLogs as $doc)
                         @php
                             $evCode = (string) ($doc['evento'] ?? 'EVENTO');
@@ -272,22 +326,21 @@
         const pass = document.getElementById('new_password')?.value || '';
         const confirm = document.getElementById('password_confirmation')?.value || '';
 
-        const ruleLength = document.getElementById('rule-length');
-        const ruleLengthIcon = document.getElementById('rule-length-icon');
-        const ruleMatch = document.getElementById('rule-match');
-        const ruleMatchIcon = document.getElementById('rule-match-icon');
+        const rules = [
+            { id: 'rule-length', icon: 'rule-length-icon', ok: pass.length >= 8 && pass.length <= 32 },
+            { id: 'rule-upper', icon: 'rule-upper-icon', ok: /[A-Z]/.test(pass) },
+            { id: 'rule-number', icon: 'rule-number-icon', ok: /[0-9]/.test(pass) },
+            { id: 'rule-match', icon: 'rule-match-icon', ok: pass.length >= 8 && pass === confirm && pass.toLowerCase() !== 'farmacia123' },
+        ];
 
-        const validLength = pass.length >= 8 && pass.length <= 32;
-        if (ruleLength && ruleLengthIcon) {
-            ruleLength.className = 'flex items-center gap-1.5 ' + (validLength ? 'text-emerald-700 font-semibold' : 'text-slate-500');
-            ruleLengthIcon.textContent = validLength ? '✓' : '•';
-        }
-
-        const validMatch = pass.length >= 8 && pass === confirm;
-        if (ruleMatch && ruleMatchIcon) {
-            ruleMatch.className = 'flex items-center gap-1.5 ' + (validMatch ? 'text-emerald-700 font-semibold' : 'text-slate-500');
-            ruleMatchIcon.textContent = validMatch ? '✓' : '•';
-        }
+        rules.forEach(r => {
+            const el = document.getElementById(r.id);
+            const icon = document.getElementById(r.icon);
+            if (el && icon) {
+                el.className = 'flex items-center gap-1.5 ' + (r.ok ? 'text-emerald-700 font-semibold' : 'text-slate-500');
+                icon.textContent = r.ok ? '✓' : '•';
+            }
+        });
     }
 </script>
 @endsection

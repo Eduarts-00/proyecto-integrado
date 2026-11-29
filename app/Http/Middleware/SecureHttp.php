@@ -6,10 +6,20 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * ============================================================================
+ * MIDDLEWARE DE PROTECCIÓN DE TRANSPORTE HTTP: SecureHttp
+ * ============================================================================
+ * Refuerza la seguridad de red de las respuestas HTTP:
+ * - BLOQUE 1: Redirección forzada a HTTPS (308) cuando APP_URL está configurada con https.
+ * - BLOQUE 2: Cabeceras de política de seguridad de contenido (CSP) y blindaje OWASP.
+ * - BLOQUE 3: Cabeceras HSTS (Strict-Transport-Security) y control de caché privada.
+ */
 class SecureHttp
 {
     public function handle(Request $request, Closure $next): Response
     {
+        // BLOQUE 1: Verificación de protocolo seguro HTTPS
         $url = rtrim((string) config('app.url'), '/');
         $httpsConfigured = parse_url($url, PHP_URL_SCHEME) === 'https';
 

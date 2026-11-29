@@ -11,10 +11,19 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 use ZipArchive;
 
+/**
+ * ============================================================================
+ * PRUEBAS FUNCIONALES: Comprobantes (Boletas/Facturas), Cuidado Personal y HTTPS
+ * ============================================================================
+ */
 class ReceiptsAndCareTest extends TestCase
 {
     use RefreshDatabase;
 
+    /**
+     * Verifica que una venta de productos de cuidado personal con Factura Interna
+     * cifre los datos del receptor, genere código de barras escaneable y permita exportar a Excel.
+     */
     public function test_personal_care_checkout_creates_a_scannable_invoice_and_filtered_export(): void
     {
         $this->seed();
@@ -100,5 +109,214 @@ class ReceiptsAndCareTest extends TestCase
             ->assertOk()
             ->assertHeader('Strict-Transport-Security', 'max-age=31536000')
             ->assertHeader('X-Content-Type-Options', 'nosniff');
+    }
+
+    /**
+     * Verifica que exclusivamente el Administrador pueda subir o cambiar fotografías de productos del catálogo.
+     */
+    public function test_administrator_can_update_and_remove_catalog_product_image(): void
+    {
+        $this->seed();
+
+        $admin = User::where('rut', '10.111.222-3')->firstOrFail();
+        $vendedor = User::where('rut', '12.345.678-5')->firstOrFail();
+
+        $testMed = Medication::create([
+            'codigo_barras' => '9999000099991',
+            'nombre_comercial' => 'Producto Test Fotografía',
+            'principio_activo' => 'Test Activo',
+            'laboratorio' => 'Mintlab',
+            'categoria' => 'General',
+            'precio_unitario' => 3500,
+            'requiere_receta' => false,
+            'tipo_controlado' => false,
+            'activo' => true,
+        ]);
+
+        try {
+            $fakeWebp = \Illuminate\Http\UploadedFile::fake()->create('foto-nueva.webp', 12, 'image/webp');
+
+            // 1. Vendedor no puede cambiar fotografías (403 Forbidden)
+            $this->actingAs($vendedor)
+                ->post(route('inventario.medications.update_image', $testMed->id_medicamento), [
+                    'imagen_producto' => $fakeWebp,
+                ])
+                ->assertStatus(403);
+
+            // 2. Administrador sube nueva fotografía exitosamente
+            $this->actingAs($admin)
+                ->from(route('inventario.index', ['ubicacion' => 'CATALOGO']))
+                ->post(route('inventario.medications.update_image', $testMed->id_medicamento), [
+                    'imagen_producto' => $fakeWebp,
+                ])
+                ->assertRedirect(route('inventario.index', ['ubicacion' => 'CATALOGO']))
+                ->assertSessionHas('success');
+
+            $this->assertNotNull($testMed->fresh()->imagen_catalogo);
+            $this->assertStringContainsString('catalogo/fotos/9999000099991.webp', $testMed->fresh()->imagen_catalogo);
+
+            // 3. Administrador elimina la fotografía del producto
+            $this->actingAs($admin)
+                ->from(route('inventario.index', ['ubicacion' => 'CATALOGO']))
+                ->post(route('inventario.medications.update_image', $testMed->id_medicamento), [
+                    'eliminar_imagen' => '1',
+                ])
+                ->assertRedirect(route('inventario.index', ['ubicacion' => 'CATALOGO']));
+
+            $this->assertNull($testMed->fresh()->imagen_catalogo);
+        } finally {
+            $testMed->removeCatalogImage();
+        }
+    }
+
+    /**
+     * Verifica la Segregación de Funciones (SoD) entre Administrador y Químico Farmacéutico:
+     * 1. El Administrador no puede quitar la restricción de Receta Retenida ISP de un fármaco controlado (403).
+     * 2. El Administrador no puede sobrescribir el PIN criptográfico activo del Químico Farmacéutico.
+     * 3. Solo el Químico Farmacéutico puede actualizar su propio PIN sanitario desde Mi Perfil.
+     * 4. El Administrador no puede degradar su propio rol en sesión.
+     */
+    public function test_separation_of_duties_prevents_admin_from_bypassing_sanitary_controls(): void
+    {
+        $this->seed();
+
+        $admin = User::where('rut', '10.111.222-3')->firstOrFail();
+        $qf = User::where('rut', '11.222.333-4')->firstOrFail();
+        $clonazepam = Medication::where('nombre_comercial', 'Clonazepam 2mg')->firstOrFail();
+
+        // 1. Administrador bloqueado al intentar cambiar Clonazepam de Receta Retenida a Venta Libre (403)
+        $this->actingAs($admin)
+            ->patch(route('inventario.medications.toggle_prescription', $clonazepam->id_medicamento))
+            ->assertStatus(403);
+        $this->assertTrue($clonazepam->fresh()->requiere_receta);
+
+        // 2. Administrador bloqueado al intentar sobrescribir el PIN sanitario activo del Q.F.
+        $this->actingAs($admin)
+            ->from(route('usuarios.index'))
+            ->put(route('usuarios.update', $qf->id_usuario), [
+                'rut' => $qf->rut,
+                'nombre_completo' => $qf->nombre_completo,
+                'email' => $qf->email,
+                'id_rol' => $qf->id_rol,
+                'activo' => 1,
+                'pin_qf' => '9999',
+            ])
+            ->assertRedirect(route('usuarios.index'))
+            ->assertSessionHas('error');
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('4421', $qf->fresh()->pin_qf));
+
+        // 3. El Químico Farmacéutico sí puede actualizar su propio PIN sanitario desde Mi Perfil validando su contraseña
+        $this->actingAs($qf)
+            ->from(route('perfil.index'))
+            ->put(route('perfil.pin_qf'), [
+                'current_password_qf' => 'Password123!',
+                'pin_qf' => '5566',
+                'pin_qf_confirmation' => '5566',
+            ])
+            ->assertRedirect(route('perfil.index'))
+            ->assertSessionHas('success');
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('5566', $qf->fresh()->pin_qf));
+
+        // 4. Administrador bloqueado al intentar quitarse su propio rol de Administrador
+        $rolAdminOriginal = $admin->id_rol;
+        $this->actingAs($admin)
+            ->from(route('usuarios.index'))
+            ->put(route('usuarios.update_role', $admin->id_usuario), [
+                'id_rol' => 1,
+                'activo' => 1,
+            ])
+            ->assertRedirect(route('usuarios.index'))
+            ->assertSessionHas('error');
+        $this->assertSame($rolAdminOriginal, $admin->fresh()->id_rol);
+    }
+
+    /**
+     * Verifica que al crear un nuevo usuario se le asignen automáticamente las claves simples iniciales
+     * (farmacia123 y PIN Q.F. 1234), que al ingresar por primera vez le aparezca el cartel obligatorio
+     * de actualización y que exija entre 8 y 32 caracteres con al menos 1 mayúscula y 1 número.
+     */
+    public function test_new_user_receives_automatic_default_credentials_and_must_update_on_first_login(): void
+    {
+        $this->seed();
+
+        $admin = User::where('rut', '10.111.222-3')->firstOrFail();
+        $rolQf = \App\Models\Role::where('codigo_rol', 'quimico_farmaceutico')->firstOrFail();
+
+        // 1. Administrador crea un nuevo Químico Farmacéutico sin especificar claves manualmente
+        $this->actingAs($admin)
+            ->post(route('usuarios.store'), [
+                'rut' => '16.234.890-6',
+                'nombre_completo' => 'Dra. Camila Fuentes',
+                'email' => 'camila.fuentes@farmanet.cl',
+                'id_rol' => $rolQf->id_rol,
+                'acceso_rapido' => 1,
+            ])
+            ->assertRedirect(route('usuarios.index'))
+            ->assertSessionHas('success');
+
+        $nuevoQf = User::where('email', 'camila.fuentes@farmanet.cl')->firstOrFail();
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('farmacia123', $nuevoQf->password_hash));
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('1234', $nuevoQf->pin_qf));
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('1234', $nuevoQf->pin_acceso));
+        $this->assertTrue($nuevoQf->requiere_cambio_clave);
+        $this->assertTrue($nuevoQf->tiene_pin_qf_temporal);
+
+        // 2. Al ingresar por primera vez, ve el cartel obligatorio de actualización de credenciales
+        $this->actingAs($nuevoQf)
+            ->get(route('autorizaciones.index'))
+            ->assertOk()
+            ->assertSee('Primer Ingreso — Actualice sus Credenciales de Seguridad');
+
+        // 3. Rechaza una contraseña sin mayúscula (solo minúsculas y números)
+        $this->actingAs($nuevoQf)
+            ->from(route('autorizaciones.index'))
+            ->put(route('perfil.first_login_password'), [
+                'password' => 'claveminuscula123',
+                'password_confirmation' => 'claveminuscula123',
+                'pin_qf' => '5678',
+            ])
+            ->assertRedirect(route('autorizaciones.index'))
+            ->assertSessionHasErrors('password');
+
+        // 4. Actualiza exitosamente con 8-32 caracteres, al menos 1 mayúscula y 1 número, y nuevo PIN Q.F.
+        $this->actingAs($nuevoQf)
+            ->from(route('autorizaciones.index'))
+            ->put(route('perfil.first_login_password'), [
+                'password' => 'FarmaSegura2026',
+                'password_confirmation' => 'FarmaSegura2026',
+                'pin_qf' => '5678',
+                'pin_acceso' => '2580',
+            ])
+            ->assertRedirect(route('autorizaciones.index'))
+            ->assertSessionHas('success');
+
+        $nuevoQf->refresh();
+        $this->assertFalse($nuevoQf->requiere_cambio_clave);
+        $this->assertFalse($nuevoQf->tiene_pin_qf_temporal);
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('FarmaSegura2026', $nuevoQf->password_hash));
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('5678', $nuevoQf->pin_qf));
+
+        // 5. Administrador agrega y quita medicamentos de un convenio y visualiza el botón "ver más"
+        $fonasaA = HealthAgreement::where('nombre_convenio', 'Fonasa A')->firstOrFail();
+        $medsIds = Medication::where('activo', true)->orderBy('id_medicamento')->take(9)->pluck('id_medicamento')->all();
+
+        $this->actingAs($admin)
+            ->put(route('convenios.update', $fonasaA->id_convenio), [
+                'nombre_convenio' => 'Fonasa A',
+                'porcentaje_descuento' => 50,
+                'aplica_todo_catalogo' => 0,
+                'medicamentos_ids' => $medsIds,
+                'activo' => 1,
+            ])
+            ->assertRedirect(route('convenios.index'))
+            ->assertSessionHas('success');
+
+        $this->assertCount(9, $fonasaA->fresh()->medicamentos);
+
+        $this->actingAs($admin)
+            ->get(route('convenios.index'))
+            ->assertOk()
+            ->assertSee('ver más', false)
+            ->assertSee('Ver listado y precios');
     }
 }

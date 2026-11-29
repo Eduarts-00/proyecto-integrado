@@ -43,7 +43,7 @@ class IspValidationController extends Controller
         $historialIsp = IspLog::with(['medicamento', 'lote', 'vendedor', 'quimicoAutorizador', 'venta'])
             ->whereIn('estado', ['AUTORIZADO', 'RECHAZADO'])
             ->latest('updated_at')
-            ->take(25)
+            ->take(60)
             ->get();
 
         $selectedId = $request->query('id_registro', $pendientes->first()?->id_registro);

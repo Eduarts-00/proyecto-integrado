@@ -5,8 +5,16 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * ============================================================================
+ * SEMILLERO DE PRODUCTOS DE CUIDADO PERSONAL: PersonalCareSeeder
+ * ============================================================================
+ * Incorpora productos de higiene, dermocosmética y cuidado personal (es_medicamento = false)
+ * con sus respectivos lotes iniciales en Vitrina y Bodega.
+ */
 class PersonalCareSeeder extends Seeder
 {
+    // BLOQUE 1: Catálogo de productos de cuidado personal con código EAN-13
     public const PRODUCTS = [
         '2000000000015' => ['Shampoo Familand Manzanilla 750 ml', 'Manzanilla', 'Familand', 'Shampoo', 2490, 'shampoo'],
         '2000000000022' => ['Shampoo Familand Bio Coco 750 ml', 'Leche de coco', 'Familand', 'Shampoo', 2590, 'shampoo'],

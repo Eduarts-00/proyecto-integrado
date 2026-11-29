@@ -55,7 +55,7 @@
                         <th class="py-3 px-4 text-right">Acciones</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100 text-xs">
+                <tbody data-paginate-size="10" data-paginate-label="cuentas de personal" class="divide-y divide-slate-100 text-xs">
                     @foreach($usuarios as $u)
                         <tr class="hover:bg-slate-50/80 {{ ! $u->activo ? 'bg-slate-50/60 opacity-75' : '' }}">
                             <td class="py-3 px-4 font-mono-code text-slate-400">#{{ $u->id_usuario }}</td>
@@ -300,7 +300,7 @@
         </form>
 
         <!-- Tabla de Registros de Auditoría (En pantalla limpia; el sello SHA-256 se incluye en el archivo exportado) -->
-        <div class="overflow-x-auto max-h-[440px]">
+        <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
                 <thead>
                     <tr class="border-b border-slate-200 text-[10px] font-bold uppercase text-slate-400 bg-slate-50/40 whitespace-nowrap">
@@ -312,7 +312,7 @@
                         <th class="py-3 px-5">Terminal / IP</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100 text-xs">
+                <tbody data-paginate-size="10" data-paginate-label="registros de auditoría" class="divide-y divide-slate-100 text-xs">
                     @forelse($auditLogs as $doc)
                         @php
                             $evCode = (string) ($doc['evento'] ?? 'EVENTO');
@@ -438,7 +438,12 @@
 </div>
 
 <!-- Modal Nuevo Usuario -->
-<div id="modal-nuevo-usuario" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+@php
+    $reopenNuevoUsuario = session('open_modal') === 'modal-nuevo-usuario';
+    $reopenEditarUsuario = session('open_modal') === 'modal-editar-usuario';
+    $errField = session('error_field');
+@endphp
+<div id="modal-nuevo-usuario" class="{{ $reopenNuevoUsuario ? '' : 'hidden' }} fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
         <div class="bg-[#1E40AF] text-white px-5 py-4 flex items-center justify-between">
             <h3 class="font-bold text-sm">+ Nuevo Usuario</h3>
@@ -446,49 +451,84 @@
         </div>
         <form action="{{ route('usuarios.store') }}" method="POST" class="p-5 space-y-3.5 text-xs overflow-y-auto">
             @csrf
+            @if($reopenNuevoUsuario && (session('error') || $errors->any()))
+                <div data-form-error-banner="1" class="p-3 rounded-xl bg-red-50 border border-red-300 text-red-800 text-xs font-bold flex items-center gap-2">
+                    <span>🚨</span>
+                    <span>{{ session('error') ?: $errors->first() }}</span>
+                </div>
+            @endif
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">RUN</label>
-                    <input type="text" name="rut" placeholder="Ej: 18.455.120-K" required
-                           minlength="8" maxlength="12"
-                           class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono-code">
+                    <input type="text" name="rut" data-rut-input value="{{ $reopenNuevoUsuario ? old('rut') : '' }}" placeholder="Ej: 18.455.120-K" required
+                           minlength="11" maxlength="12"
+                           class="w-full px-3 py-2 rounded-lg border {{ ($reopenNuevoUsuario && ($errors->has('rut') || $errField === 'rut')) ? '!border-red-500 !bg-red-50/50 !text-red-900' : 'border-slate-300' }} font-mono-code">
+                    @if($reopenNuevoUsuario && ($errors->has('rut') || $errField === 'rut'))
+                        <p data-field-error="1" data-field-error-for="rut" class="mt-1 text-[11px] font-semibold text-red-600 leading-snug">
+                            ✕ {{ $errors->first('rut') ?: session('error') }}
+                        </p>
+                    @endif
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Cargo / Perfil</label>
                     <select id="select-rol-nuevo-usuario" name="id_rol" onchange="togglePinQfField()"
                             class="w-full px-3 py-2 rounded-lg border border-slate-300">
                         @foreach($roles as $r)
-                            <option value="{{ $r->id_rol }}" data-codigo="{{ $r->codigo_rol }}">{{ $r->nombre_rol }}</option>
+                            <option value="{{ $r->id_rol }}" data-codigo="{{ $r->codigo_rol }}" {{ ($reopenNuevoUsuario && (int) old('id_rol') === $r->id_rol) ? 'selected' : '' }}>{{ $r->nombre_rol }}</option>
                         @endforeach
                     </select>
                 </div>
             </div>
             <div>
                 <label class="block font-bold text-slate-700 mb-1">Nombre Completo</label>
-                <input type="text" name="nombre_completo" required placeholder="Ej: Dra. Camila Fuentes"
+                <input type="text" name="nombre_completo" value="{{ $reopenNuevoUsuario ? old('nombre_completo') : '' }}" required placeholder="Ej: Dra. Camila Fuentes"
                        minlength="3" maxlength="80"
-                       class="w-full px-3 py-2 rounded-lg border border-slate-300">
+                       class="w-full px-3 py-2 rounded-lg border {{ ($reopenNuevoUsuario && $errors->has('nombre_completo')) ? '!border-red-500 !bg-red-50/50 !text-red-900' : 'border-slate-300' }}">
+                @if($reopenNuevoUsuario && $errors->has('nombre_completo'))
+                    <p data-field-error="1" data-field-error-for="nombre_completo" class="mt-1 text-[11px] font-semibold text-red-600 leading-snug">
+                        ✕ {{ $errors->first('nombre_completo') }}
+                    </p>
+                @endif
             </div>
             <div>
                 <label class="block font-bold text-slate-700 mb-1">Correo Electrónico</label>
-                <input type="email" name="email" required placeholder="camila.fuentes@farmanet.cl"
+                <input type="email" name="email" value="{{ $reopenNuevoUsuario ? old('email') : '' }}" required placeholder="camila.fuentes@farmanet.cl"
                        minlength="5" maxlength="80"
-                       class="w-full px-3 py-2 rounded-lg border border-slate-300">
+                       class="w-full px-3 py-2 rounded-lg border {{ ($reopenNuevoUsuario && $errors->has('email')) ? '!border-red-500 !bg-red-50/50 !text-red-900' : 'border-slate-300' }}">
+                @if($reopenNuevoUsuario && $errors->has('email'))
+                    <p data-field-error="1" data-field-error-for="email" class="mt-1 text-[11px] font-semibold text-red-600 leading-snug">
+                        ✕ {{ $errors->first('email') }}
+                    </p>
+                @endif
             </div>
-            <div class="grid grid-cols-2 gap-3">
-                <div>
-                    <label class="block font-bold text-slate-700 mb-1">Contraseña</label>
-                    <input type="password" name="password" required placeholder="••••••••"
-                           minlength="8" maxlength="32"
-                           class="w-full px-3 py-2 rounded-lg border border-slate-300">
+            <div class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-slate-800">🔑 Credenciales Iniciales Automáticas (Primer Ingreso)</span>
+                    <span class="px-2 py-0.5 rounded bg-blue-100 text-[#1E40AF] font-bold text-[10px]">Automático</span>
                 </div>
-                <div>
-                    <label class="block font-bold text-slate-700 mb-1">PIN Cambio Sesión</label>
-                    <input type="password" name="pin_acceso" required placeholder="••••"
-                           inputmode="numeric" minlength="4" maxlength="4" pattern="^[0-9]{4}$"
-                           oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 4)"
-                           class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono-code text-center font-bold">
+                <div class="grid grid-cols-2 gap-2.5 pt-0.5">
+                    <div class="p-2 rounded-lg bg-white border border-blue-200/80">
+                        <div class="text-[10px] font-semibold text-slate-500">Contraseña Temporal</div>
+                        <div class="font-mono-code font-extrabold text-sm text-[#1E40AF]">farmacia123</div>
+                        <input type="hidden" name="password" value="farmacia123">
+                    </div>
+                    <div class="p-2 rounded-lg bg-white border border-blue-200/80">
+                        <div class="text-[10px] font-semibold text-slate-500">PIN Cambio Rápido</div>
+                        <div class="font-mono-code font-extrabold text-sm text-slate-800">1234</div>
+                        <input type="hidden" name="pin_acceso" value="1234">
+                    </div>
                 </div>
+                <div id="contenedor-pin-qf" class="hidden p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+                    <div>
+                        <div class="font-bold text-emerald-900 text-[11px]">PIN Inicial del Químico Farmacéutico (Recetas ISP)</div>
+                        <div class="text-[10px] text-emerald-700">Asignado automáticamente para su primer ingreso</div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-md bg-white border border-emerald-300 font-mono-code font-extrabold text-sm text-emerald-800">1234</span>
+                    <input type="hidden" id="input-pin-qf" name="pin_qf" value="1234" disabled>
+                </div>
+                <p class="text-[11px] text-slate-600 leading-snug">
+                    Al iniciar sesión por primera vez, al usuario le aparecerá un cartel obligatorio para configurar su contraseña personal (<strong>8 a 32 caracteres, mínimo 1 mayúscula y 1 número</strong>).
+                </p>
             </div>
             <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
                 <label class="inline-flex items-center gap-2 cursor-pointer">
@@ -496,13 +536,6 @@
                            class="rounded border-slate-300 text-[#1E40AF] w-4 h-4">
                     <span class="font-semibold text-slate-800">Designar en el panel de Cambio Rápido de Usuario</span>
                 </label>
-            </div>
-            <div id="contenedor-pin-qf" class="hidden p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5">
-                <label class="block font-bold text-emerald-900">PIN de Autorización de Recetas</label>
-                <input type="password" id="input-pin-qf" name="pin_qf" placeholder="••••" disabled
-                       minlength="4" maxlength="6" pattern="^[0-9]{4,6}$"
-                       class="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-mono-code">
-                <p class="text-[11px] text-emerald-700">Requerido para autorizar la dispensación de recetas retenidas en el sistema.</p>
             </div>
             <div class="flex justify-end gap-2 pt-2">
                 <button type="button" onclick="document.getElementById('modal-nuevo-usuario').classList.add('hidden')"
@@ -523,12 +556,18 @@
         <form id="form-editar-usuario" method="POST" class="p-5 space-y-3.5 text-xs overflow-y-auto">
             @csrf
             @method('PUT')
+            @if($reopenEditarUsuario && (session('error') || $errors->any()))
+                <div data-form-error-banner="1" class="p-3 rounded-xl bg-red-50 border border-red-300 text-red-800 text-xs font-bold flex items-center gap-2">
+                    <span>🚨</span>
+                    <span>{{ session('error') ?: $errors->first() }}</span>
+                </div>
+            @endif
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">RUN</label>
-                    <input type="text" id="edit-rut" name="rut" required
-                           minlength="8" maxlength="12"
-                           class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono-code">
+                    <input type="text" id="edit-rut" name="rut" data-rut-input required
+                           minlength="11" maxlength="12"
+                           class="w-full px-3 py-2 rounded-lg border {{ ($reopenEditarUsuario && ($errors->has('rut') || $errField === 'rut')) ? '!border-red-500 !bg-red-50/50 !text-red-900' : 'border-slate-300' }} font-mono-code">
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Cargo / Perfil</label>
@@ -616,12 +655,10 @@
         if (isQf) {
             container.classList.remove('hidden');
             input.disabled = false;
-            input.required = true;
+            input.value = '1234';
         } else {
             container.classList.add('hidden');
             input.disabled = true;
-            input.required = false;
-            input.value = '';
         }
     }
 
@@ -659,15 +696,21 @@
 
         if (isQf) {
             container.classList.remove('hidden');
-            input.disabled = false;
-            input.required = !editUserHasExistingPin;
-            input.placeholder = editUserHasExistingPin
-                ? 'Dejar vacío para mantener PIN actual'
-                : 'Ingrese PIN de 4 dígitos (ej: 4421)';
-            if (help) {
-                help.textContent = editUserHasExistingPin
-                    ? 'Este funcionario ya cuenta con PIN Q.F. Ingrese uno nuevo solo si desea cambiarlo.'
-                    : 'Debe asignar un PIN para habilitar la firma de recetas retenidas.';
+            if (editUserHasExistingPin) {
+                input.disabled = true;
+                input.required = false;
+                input.value = '';
+                input.placeholder = 'PIN criptográfico activo (Protegido por SoD)';
+                if (help) {
+                    help.textContent = '🔒 Por Segregación de Funciones (SoD) y validez de firma sanitaria ISP, el Administrador no puede sobrescribir el PIN activo de un Q.F. El profesional lo actualiza desde su propio perfil.';
+                }
+            } else {
+                input.disabled = false;
+                input.required = true;
+                input.placeholder = 'Ingrese PIN inicial de 4 dígitos (ej: 4421)';
+                if (help) {
+                    help.textContent = 'Asignación inicial de PIN para habilitar la firma de recetas retenidas.';
+                }
             }
         } else {
             container.classList.add('hidden');
@@ -682,6 +725,24 @@
         @if(request()->boolean('config_acceso'))
             const modalConfig = document.getElementById('modal-config-acceso-rapido');
             if (modalConfig) modalConfig.classList.remove('hidden');
+        @endif
+        @if($reopenEditarUsuario && session('edit_user_id'))
+            @php
+                $uEditErr = $usuarios->firstWhere('id_usuario', (int) session('edit_user_id'));
+            @endphp
+            @if($uEditErr)
+                openEditUserModal({{ json_encode([
+                    'id_usuario' => $uEditErr->id_usuario,
+                    'rut' => old('rut', $uEditErr->rut),
+                    'nombre_completo' => old('nombre_completo', $uEditErr->nombre_completo),
+                    'email' => old('email', $uEditErr->email),
+                    'id_rol' => old('id_rol', $uEditErr->id_rol),
+                    'activo' => (bool) old('activo', $uEditErr->activo),
+                    'acceso_rapido' => (bool) old('acceso_rapido', $uEditErr->acceso_rapido),
+                    'tiene_pin' => ! empty($uEditErr->pin_qf),
+                    'update_url' => route('usuarios.update', $uEditErr->id_usuario),
+                ]) }});
+            @endif
         @endif
     });
 </script>

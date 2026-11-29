@@ -159,15 +159,29 @@
                          data-cubierto="{{ $pctCat > 0 ? '1' : '0' }}">
 
                         <div class="flex items-start justify-between gap-2">
-                            @if($foto = $med->imagen_catalogo)
-                                <a href="{{ $foto }}" target="_blank" rel="noopener" class="shrink-0 rounded-lg"
-                                   aria-label="Ampliar foto de {{ $med->nombre_comercial }}">
-                                    <img src="{{ $foto }}" alt="" width="68" height="68" loading="lazy" decoding="async"
-                                         class="w-[68px] h-[68px] rounded-lg border border-slate-200 bg-white object-contain">
-                                </a>
-                            @else
-                                <span class="flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[10px] text-slate-500">Sin foto</span>
-                            @endif
+                            <div class="shrink-0 flex flex-col items-center gap-1">
+                                @if($foto = $med->imagen_catalogo)
+                                    <a href="{{ $foto }}" target="_blank" rel="noopener" class="shrink-0 rounded-lg"
+                                       aria-label="Ampliar foto de {{ $med->nombre_comercial }}">
+                                        <img src="{{ $foto }}" alt="" width="68" height="68" loading="lazy" decoding="async"
+                                             class="w-[68px] h-[68px] rounded-lg border border-slate-200 bg-white object-contain">
+                                    </a>
+                                @else
+                                    <span class="flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[10px] text-slate-500">Sin foto</span>
+                                @endif
+                                @if(auth()->user()?->role === 'administrador')
+                                    <button type="button"
+                                            onclick="openPosImageModal({{ json_encode([
+                                                'nombre_comercial' => $med->nombre_comercial,
+                                                'codigo_barras' => $med->codigo_barras,
+                                                'imagen_url' => $foto,
+                                                'action_url' => route('inventario.medications.update_image', $med->id_medicamento),
+                                            ]) }})"
+                                            class="text-[10px] font-bold text-[#1E40AF] hover:underline">
+                                        Cambiar foto
+                                    </button>
+                                @endif
+                            </div>
                             <div class="min-w-0">
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                     <span class="font-bold text-xs text-slate-900">{{ $med->nombre_comercial }}</span>
@@ -560,7 +574,11 @@
 </div>
 
 <!-- Modal de Autorización Q.F. en Mostrador -->
-<div id="modal-qf-pin" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+@php
+    $reopenQfPinModal = session('open_modal') === 'modal-qf-pin';
+    $reopenColaIspModal = session('open_modal') === 'modal-cola-isp';
+@endphp
+<div id="modal-qf-pin" class="{{ $reopenQfPinModal ? '' : 'hidden' }} fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full max-h-[90vh] border-2 border-[#EF4444] shadow-2xl overflow-y-auto">
         <div class="bg-[#EF4444] text-white px-5 py-4 flex items-center justify-between">
             <div class="flex items-center gap-2.5">
@@ -575,11 +593,17 @@
 
         <form action="{{ route('pos.checkout') }}" method="POST" class="p-5 space-y-3.5 text-xs">
             @csrf
+            @if($reopenQfPinModal && session('error'))
+                <div data-form-error-banner="1" class="p-3 rounded-xl bg-red-50 border border-red-300 text-red-800 text-xs font-bold flex items-center gap-2">
+                    <span>🚨</span>
+                    <span>{{ session('error') }}</span>
+                </div>
+            @endif
             <div>
                 <label class="block font-bold text-slate-700 mb-1">Químico Farmacéutico Autorizador</label>
                 <select name="autorizacion_isp[qf_user_id]" class="w-full px-3 py-2 rounded-lg border border-slate-300">
                     @foreach($qfUsers as $qf)
-                        <option value="{{ $qf->id_usuario }}">{{ $qf->nombre_completo }} ({{ $qf->rut }})</option>
+                        <option value="{{ $qf->id_usuario }}" {{ (int) old('autorizacion_isp.qf_user_id') === $qf->id_usuario ? 'selected' : '' }}>{{ $qf->nombre_completo }} ({{ $qf->rut }})</option>
                     @endforeach
                 </select>
             </div>
@@ -587,14 +611,16 @@
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">RUN del Paciente</label>
-                    <input type="text" name="autorizacion_isp[rut_paciente]" value="18.455.120-K" required
-                           minlength="8" maxlength="12"
+                    <input type="text" name="autorizacion_isp[rut_paciente]" data-rut-input value="{{ old('autorizacion_isp.rut_paciente', '18.455.120-K') }}" required
+                           minlength="11" maxlength="12"
+                           placeholder="Ej: 18.455.120-K"
                            class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono-code">
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">RUN del Médico Prescriptor</label>
-                    <input type="text" name="autorizacion_isp[rut_medico]" value="09.876.543-2" required
-                           minlength="8" maxlength="12"
+                    <input type="text" name="autorizacion_isp[rut_medico]" data-rut-input value="{{ old('autorizacion_isp.rut_medico', '9.876.543-2') }}" required
+                           minlength="11" maxlength="12"
+                           placeholder="Ej: 9.876.543-2"
                            class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono-code">
                 </div>
             </div>
@@ -602,7 +628,7 @@
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Folio Receta Retenida</label>
-                    <input type="text" name="autorizacion_isp[folio_receta]" value="REC-2026-{{ rand(8850, 9999) }}" required
+                    <input type="text" name="autorizacion_isp[folio_receta]" value="{{ old('autorizacion_isp.folio_receta', 'REC-2026-' . rand(8850, 9999)) }}" required
                            minlength="4" maxlength="25"
                            class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono-code">
                 </div>
@@ -636,7 +662,7 @@
 </div>
 
 <!-- Modal para Enviar a la Bandeja del Q.F. -->
-<div id="modal-cola-isp" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+<div id="modal-cola-isp" class="{{ $reopenColaIspModal ? '' : 'hidden' }} fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden">
         <div class="bg-[#0F172A] text-white px-5 py-4 flex items-center justify-between">
             <h3 class="font-bold text-sm">📤 Enviar Receta a Bandeja del Químico Farmacéutico</h3>
@@ -645,6 +671,12 @@
 
         <form action="{{ route('pos.request_isp') }}" method="POST" class="p-5 space-y-3.5 text-xs">
             @csrf
+            @if($reopenColaIspModal && (session('error') || $errors->any()))
+                <div data-form-error-banner="1" class="p-3 rounded-xl bg-red-50 border border-red-300 text-red-800 text-xs font-bold flex items-center gap-2">
+                    <span>🚨</span>
+                    <span>{{ session('error') ?: $errors->first() }}</span>
+                </div>
+            @endif
             <div>
                 <label class="block font-bold text-slate-700 mb-1">Medicamento Controlado en Carro</label>
                 <select name="id_medicamento" class="w-full px-3 py-2 rounded-lg border border-slate-300">
@@ -659,21 +691,23 @@
             </div>
             <div>
                 <label class="block font-bold text-slate-700 mb-1">Folio Receta Retenida</label>
-                <input type="text" name="folio_receta" value="REC-2026-{{ rand(8850, 9999) }}" required
+                <input type="text" name="folio_receta" value="{{ $reopenColaIspModal ? old('folio_receta') : 'REC-2026-' . rand(8850, 9999) }}" required
                        minlength="4" maxlength="25"
                        class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono-code">
             </div>
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">RUN del Paciente</label>
-                    <input type="text" name="rut_paciente" value="18.455.120-K" required
-                           minlength="8" maxlength="12"
+                    <input type="text" name="rut_paciente" data-rut-input value="{{ $reopenColaIspModal ? old('rut_paciente') : '18.455.120-K' }}" required
+                           minlength="11" maxlength="12"
+                           placeholder="Ej: 18.455.120-K"
                            class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono-code">
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">RUN del Médico</label>
-                    <input type="text" name="rut_medico" value="09.876.543-2" required
-                           minlength="8" maxlength="12"
+                    <input type="text" name="rut_medico" data-rut-input value="{{ $reopenColaIspModal ? old('rut_medico') : '9.876.543-2' }}" required
+                           minlength="11" maxlength="12"
+                           placeholder="Ej: 9.876.543-2"
                            class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono-code">
                 </div>
             </div>
@@ -1077,5 +1111,113 @@
             }
         });
     });
+@if(auth()->user()?->role === 'administrador')
+    <!-- Modal Exclusivo Administrador: Cambiar Fotografía de Producto desde POS -->
+    <div id="modal-pos-cambiar-imagen" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden">
+            <div class="bg-[#0F172A] text-white px-5 py-4 flex items-center justify-between">
+                <div>
+                    <h3 class="font-bold text-sm">Cambiar Fotografía del Producto</h3>
+                    <p id="pos-img-subtitle" class="text-[11px] text-slate-300 truncate">Catálogo POS</p>
+                </div>
+                <button type="button" onclick="document.getElementById('modal-pos-cambiar-imagen').classList.add('hidden')" class="text-slate-400 hover:text-white font-bold">✕</button>
+            </div>
+            <form id="form-pos-cambiar-imagen" method="POST" enctype="multipart/form-data" class="p-5 space-y-4 text-xs">
+                @csrf
+                <div class="flex items-center gap-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div class="h-20 w-20 rounded-xl border border-slate-200 bg-white flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
+                        <img id="pos-img-preview" src="" alt="Vista previa" class="hidden h-full w-full object-contain">
+                        <span id="pos-img-empty" class="text-[10px] text-slate-400 text-center px-1">Sin foto</span>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div id="pos-img-nombre" class="font-bold text-slate-900 text-sm truncate">Producto</div>
+                        <div id="pos-img-ean" class="text-[11px] font-mono-code text-slate-500 mt-0.5">EAN</div>
+                        <p class="text-[11px] text-slate-500 mt-1">
+                            Formatos soportados: <strong>JPG, PNG o WEBP</strong> (máx. 5 MB).
+                        </p>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1.5">Seleccionar Nueva Fotografía</label>
+                    <input type="file"
+                           id="pos-input-img-file"
+                           name="imagen_producto"
+                           accept=".webp,.png,.jpg,.jpeg,image/webp,image/png,image/jpeg"
+                           onchange="previewPosSelectedImage(this)"
+                           class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-[#1E40AF] file:text-white hover:file:bg-blue-800 cursor-pointer">
+                </div>
+
+                <div id="pos-img-delete-wrapper" class="hidden pt-1">
+                    <label class="inline-flex items-center gap-2 text-xs text-red-700 font-semibold cursor-pointer">
+                        <input type="checkbox" id="pos-input-img-delete" name="eliminar_imagen" value="1" class="rounded border-slate-300 text-red-600">
+                        <span>Eliminar la fotografía actual</span>
+                    </label>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button type="button"
+                            onclick="document.getElementById('modal-pos-cambiar-imagen').classList.add('hidden')"
+                            class="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 font-semibold">
+                        Cancelar
+                    </button>
+                    <button type="submit"
+                            class="px-4 py-2 rounded-lg bg-[#1E40AF] hover:bg-blue-800 text-white font-bold shadow-sm transition">
+                        Guardar Fotografía
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+@endif
+
+<script>
+    function previewPosSelectedImage(fileInput) {
+        const imgEl = document.getElementById('pos-img-preview');
+        const emptyEl = document.getElementById('pos-img-empty');
+        if (!fileInput || !fileInput.files || !fileInput.files[0] || !imgEl) return;
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            imgEl.src = e.target.result;
+            imgEl.classList.remove('hidden');
+            if (emptyEl) emptyEl.classList.add('hidden');
+        };
+        reader.readAsDataURL(fileInput.files[0]);
+    }
+
+    function openPosImageModal(prod) {
+        const modal = document.getElementById('modal-pos-cambiar-imagen');
+        const form = document.getElementById('form-pos-cambiar-imagen');
+        if (!modal || !form) return;
+
+        form.action = prod.action_url;
+        document.getElementById('pos-img-nombre').textContent = prod.nombre_comercial || '';
+        document.getElementById('pos-img-ean').textContent = 'EAN ' + (prod.codigo_barras || '');
+        document.getElementById('pos-img-subtitle').textContent = prod.nombre_comercial || '';
+
+        const fileInput = document.getElementById('pos-input-img-file');
+        if (fileInput) fileInput.value = '';
+        const delCheck = document.getElementById('pos-input-img-delete');
+        if (delCheck) delCheck.checked = false;
+
+        const imgEl = document.getElementById('pos-img-preview');
+        const emptyEl = document.getElementById('pos-img-empty');
+        const delWrapper = document.getElementById('pos-img-delete-wrapper');
+
+        if (prod.imagen_url) {
+            imgEl.src = prod.imagen_url;
+            imgEl.classList.remove('hidden');
+            if (emptyEl) emptyEl.classList.add('hidden');
+            if (delWrapper) delWrapper.classList.remove('hidden');
+        } else {
+            imgEl.src = '';
+            imgEl.classList.add('hidden');
+            if (emptyEl) emptyEl.classList.remove('hidden');
+            if (delWrapper) delWrapper.classList.add('hidden');
+        }
+
+        modal.classList.remove('hidden');
+    }
 </script>
 @endsection

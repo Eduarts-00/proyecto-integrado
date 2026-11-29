@@ -379,7 +379,7 @@
                         <th class="py-3 px-4 text-right">Total Pagado</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100 text-xs">
+                <tbody data-paginate-size="10" data-paginate-label="boletas emitidas" class="divide-y divide-slate-100 text-xs">
                     @forelse($ultimasVentas as $v)
                         @php
                             $itemsStr = $v->detalles->map(function ($d) {
@@ -465,7 +465,7 @@
                         <th class="py-3 px-4 text-center">Vencimiento FEFO</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100 text-xs">
+                <tbody data-paginate-size="10" data-paginate-label="compras / lotes ingresados" class="divide-y divide-slate-100 text-xs">
                     @forelse($ultimasComprasLotes ?? [] as $loteCompra)
                         @php
                             $medCompra = $loteCompra->medicamento;
@@ -605,8 +605,8 @@
                                 <th class="py-2.5 px-3 text-right">Recaudado Copagos</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-100 text-xs">
-                            @foreach($conveniosResumen->take(7) as $c)
+                        <tbody data-paginate-size="7" data-paginate-label="convenios" class="divide-y divide-slate-100 text-xs">
+                            @foreach($conveniosResumen as $c)
                                 <tr class="hover:bg-slate-50/80">
                                     <td class="py-2.5 px-3 font-semibold text-slate-800">{{ $c->nombre_convenio }}</td>
                                     <td class="py-2.5 px-3 text-center">

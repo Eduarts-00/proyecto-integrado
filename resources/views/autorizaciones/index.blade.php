@@ -108,14 +108,16 @@
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
                                     <label class="block font-bold text-slate-700 mb-1">RUN del Paciente</label>
-                                    <input type="text" name="rut_paciente" value="{{ $selectedValidation->rut_paciente }}" required
-                                           minlength="8" maxlength="12"
+                                    <input type="text" name="rut_paciente" data-rut-input value="{{ old('rut_paciente', $selectedValidation->rut_paciente) }}" required
+                                           minlength="11" maxlength="12"
+                                           placeholder="Ej: 18.455.120-K"
                                            class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 font-mono-code focus:border-[#1E40AF] outline-none">
                                 </div>
                                 <div>
                                     <label class="block font-bold text-slate-700 mb-1">RUN del Médico Prescriptor</label>
-                                    <input type="text" name="rut_medico" value="{{ $selectedValidation->rut_medico }}" required
-                                           minlength="8" maxlength="12"
+                                    <input type="text" name="rut_medico" data-rut-input value="{{ old('rut_medico', $selectedValidation->rut_medico) }}" required
+                                           minlength="11" maxlength="12"
+                                           placeholder="Ej: 9.876.543-2"
                                            class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 font-mono-code focus:border-[#1E40AF] outline-none">
                                 </div>
                             </div>
@@ -191,7 +193,7 @@
                         <th class="py-3 px-4">Sello de Verificación</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100 text-xs">
+                <tbody data-paginate-size="10" data-paginate-label="registros del Libro ISP" class="divide-y divide-slate-100 text-xs">
                     @forelse($historialIsp as $acta)
                         <tr class="hover:bg-slate-50/80">
                             <td class="py-3 px-4 font-mono-code font-bold text-slate-900">{{ $acta->folio_receta }}</td>

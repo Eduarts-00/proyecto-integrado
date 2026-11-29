@@ -78,7 +78,7 @@ class UserController extends Controller
         $misLogs = array_slice(
             $this->auditLogService->getFilteredLogs(['usuario' => $user->rut]),
             0,
-            20
+            60
         );
         $auditService = $this->auditLogService;
 
@@ -96,14 +96,29 @@ class UserController extends Controller
 
         $data = $request->validate([
             'current_password' => ['required', 'string', 'min:4', 'max:64'],
-            'password' => ['required', 'string', 'min:8', 'max:32', 'confirmed'],
+            'password' => [
+                'required',
+                'string',
+                'min:8',
+                'max:32',
+                'regex:/[A-Z]/',
+                'regex:/[0-9]/',
+                'confirmed',
+            ],
         ], [
             'current_password.required' => 'Debe ingresar su contraseña actual para confirmar el cambio.',
             'password.required' => 'Debe ingresar una nueva contraseña.',
             'password.min' => 'La nueva contraseña debe tener al menos 8 caracteres.',
             'password.max' => 'La nueva contraseña no puede exceder los 32 caracteres.',
+            'password.regex' => 'La contraseña debe incluir obligatoriamente al menos una letra mayúscula (A-Z) y un número (0-9).',
             'password.confirmed' => 'La confirmación de la nueva contraseña no coincide.',
         ]);
+
+        if (strtolower(trim($data['password'])) === strtolower(User::DEFAULT_TEMP_PASSWORD)) {
+            return back()
+                ->withErrors(['password' => 'La nueva contraseña no puede ser igual a la clave temporal inicial (farmacia123).'])
+                ->with('error', 'Elija una contraseña personal distinta de la clave temporal inicial.');
+        }
 
         if (! Hash::check($data['current_password'], $user->password_hash)) {
             $this->auditLogService->recordSecurityEvent('CAMBIO_CONTRASENA_FALLIDO', [
@@ -131,6 +146,79 @@ class UserController extends Controller
 
         return redirect()->route('perfil.index')
             ->with('success', 'Su contraseña ha sido actualizada correctamente.');
+    }
+
+    /**
+     * Completa la actualización obligatoria de contraseña en el primer ingreso del funcionario
+     * cuando su cuenta tiene asignadas las claves temporales automáticas (farmacia123 / PIN Q.F. 1234).
+     */
+    public function completeFirstLoginPassword(Request $request)
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $esQuimico = $user->role === 'quimico_farmaceutico';
+
+        $rules = [
+            'password' => [
+                'required',
+                'string',
+                'min:8',
+                'max:32',
+                'regex:/[A-Z]/',
+                'regex:/[0-9]/',
+                'confirmed',
+            ],
+            'pin_acceso' => ['nullable', 'string', 'size:4', 'regex:/^[0-9]{4}$/'],
+        ];
+
+        if ($esQuimico) {
+            $rules['pin_qf'] = ['required', 'string', 'min:4', 'max:6', 'regex:/^[0-9]{4,6}$/', 'not_in:1234'];
+        }
+
+        $data = $request->validate($rules, [
+            'password.required' => 'Debe configurar su nueva contraseña personal.',
+            'password.min' => 'La contraseña debe tener mínimo 8 caracteres.',
+            'password.max' => 'La contraseña debe tener máximo 32 caracteres.',
+            'password.regex' => 'La contraseña debe contener obligatoriamente al menos una letra mayúscula (A-Z) y un número (0-9).',
+            'password.confirmed' => 'La confirmación de la contraseña no coincide.',
+            'pin_acceso.size' => 'El PIN de cambio rápido debe tener exactamente 4 dígitos numéricos.',
+            'pin_acceso.regex' => 'El PIN de cambio rápido solo debe contener 4 números.',
+            'pin_qf.required' => 'Como Químico Farmacéutico, debe definir su PIN personal de firma sanitaria ISP.',
+            'pin_qf.regex' => 'El PIN del Químico Farmacéutico debe tener entre 4 y 6 dígitos numéricos.',
+            'pin_qf.not_in' => 'Por seguridad sanitaria ISP, su nuevo PIN Q.F. no puede seguir siendo el PIN temporal 1234.',
+        ]);
+
+        if (strtolower(trim($data['password'])) === strtolower(User::DEFAULT_TEMP_PASSWORD)) {
+            return back()
+                ->withInput()
+                ->withErrors(['password' => 'Debe elegir una contraseña distinta de la clave inicial automática (farmacia123).'])
+                ->with('error', 'Debe elegir una contraseña distinta de la clave inicial automática (farmacia123).');
+        }
+
+        $camposActualizar = [
+            'password_hash' => Hash::make($data['password']),
+        ];
+
+        if (! empty($data['pin_acceso'])) {
+            $camposActualizar['pin_acceso'] = Hash::make($data['pin_acceso']);
+        }
+
+        if ($esQuimico && ! empty($data['pin_qf'])) {
+            $camposActualizar['pin_qf'] = Hash::make($data['pin_qf']);
+        }
+
+        $user->update($camposActualizar);
+
+        $this->auditLogService->recordSecurityEvent('ACTIVACION_PRIMER_INGRESO_CLAVE', [
+            'usuario' => $user->nombre_completo,
+            'rut' => $user->rut,
+            'rol' => $user->role,
+            'detalle' => $esQuimico
+                ? 'Primer ingreso completado: actualizó contraseña temporal (farmacia123) y PIN sanitario Q.F. inicial (1234)'
+                : 'Primer ingreso completado: actualizó contraseña temporal inicial (farmacia123)',
+        ], $user);
+
+        return back()->with('success', '¡Contraseña actualizada! Su cuenta personal ya se encuentra activada con sus nuevas credenciales de seguridad.');
     }
 
     /**
@@ -183,36 +271,97 @@ class UserController extends Controller
             ->with('success', 'Los datos de su perfil han sido actualizados correctamente.');
     }
 
+    /**
+     * Permite exclusivamente al Químico Farmacéutico actualizar su propio PIN criptográfico
+     * de firma sanitaria ISP (D.S. 404/405) desde Mi Perfil, validando su contraseña actual.
+     */
+    public function updateOwnQfPin(Request $request)
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if ($user->role !== 'quimico_farmaceutico') {
+            abort(403, 'Solo el Químico Farmacéutico titular o de turno posee PIN de firma sanitaria ISP.');
+        }
+
+        $data = $request->validate([
+            'current_password_qf' => ['required', 'string', 'min:4', 'max:64'],
+            'pin_qf' => ['required', 'string', 'min:4', 'max:6', 'regex:/^[0-9]{4,6}$/', 'confirmed'],
+        ], [
+            'current_password_qf.required' => 'Debe ingresar su contraseña actual para autorizar el cambio de PIN sanitario.',
+            'pin_qf.required' => 'Debe ingresar su nuevo PIN de firma sanitaria ISP.',
+            'pin_qf.regex' => 'El PIN sanitario Q.F. debe contener entre 4 y 6 dígitos numéricos.',
+            'pin_qf.confirmed' => 'La confirmación del PIN sanitario no coincide.',
+        ]);
+
+        if (! Hash::check($data['current_password_qf'], $user->password_hash)) {
+            $this->auditLogService->recordSecurityEvent('CAMBIO_PIN_QF_FALLIDO', [
+                'usuario' => $user->nombre_completo,
+                'rut' => $user->rut,
+                'motivo' => 'Contraseña actual incorrecta al intentar cambiar PIN Q.F.',
+            ], $user);
+
+            return back()
+                ->withErrors(['current_password_qf' => 'La contraseña actual ingresada es incorrecta.'])
+                ->with('error', 'La contraseña actual ingresada es incorrecta.');
+        }
+
+        $user->update([
+            'pin_qf' => Hash::make($data['pin_qf']),
+        ]);
+
+        $this->auditLogService->recordSecurityEvent('ACTUALIZACION_PIN_FIRMA_QF', [
+            'usuario' => $user->nombre_completo,
+            'rut' => $user->rut,
+            'detalle' => 'El Químico Farmacéutico actualizó su PIN criptográfico personal de firma sanitaria ISP',
+        ], $user);
+
+        return redirect()->route('perfil.index')
+            ->with('success', 'Su PIN criptográfico de firma sanitaria ISP ha sido actualizado correctamente.');
+    }
+
     public function store(Request $request)
     {
+        session()->flash('open_modal', 'modal-nuevo-usuario');
+
         $data = $request->validate([
-            'rut' => ['required', 'string', 'min:8', 'max:15'],
+            'rut' => ['required', 'string', 'min:8', 'max:12'],
             'nombre_completo' => ['required', 'string', 'min:3', 'max:80', 'regex:/^[\pL\s\.\-]+$/u'],
             'email' => ['required', 'email', 'min:5', 'max:80', 'unique:usuarios,email'],
             'id_rol' => ['required', 'integer', 'min:1', 'max:2147483647', 'exists:roles,id_rol'],
-            'password' => ['required', 'string', 'min:8', 'max:32'],
+            'password' => ['nullable', 'string', 'min:8', 'max:32'],
             'pin_qf' => ['nullable', 'string', 'min:4', 'max:6', 'regex:/^[0-9]{4,6}$/'],
             'acceso_rapido' => ['nullable', 'boolean'],
             'pin_acceso' => ['nullable', 'string', 'size:4', 'regex:/^[0-9]{4}$/'],
         ]);
 
         if (! RutValidator::validate($data['rut'])) {
-            return back()->with('error', 'El RUN ingresado no es válido.');
+            return back()
+                ->withInput()
+                ->with('open_modal', 'modal-nuevo-usuario')
+                ->with('error_field', 'rut')
+                ->with('error', 'El RUN ingresado no es válido (verifique los dígitos y el dígito verificador).');
         }
 
         $formattedRut = RutValidator::format($data['rut']);
         if (User::where('rut', $formattedRut)->exists()) {
-            return back()->with('error', 'Ya existe un funcionario registrado con ese RUN.');
+            return back()
+                ->withInput()
+                ->with('open_modal', 'modal-nuevo-usuario')
+                ->with('error_field', 'rut')
+                ->with('error', 'Ya existe un funcionario registrado con ese RUN.');
         }
 
         $rolSeleccionado = Role::findOrFail((int) $data['id_rol']);
         $esQuimico = $rolSeleccionado->codigo_rol === 'quimico_farmaceutico';
 
-        if ($esQuimico && empty($data['pin_qf'])) {
-            return back()->with('error', 'Debe asignar un PIN de autorización para el perfil de Químico Farmacéutico.');
-        }
+        session()->forget('open_modal');
 
-        $pinAccesoPlain = ! empty($data['pin_acceso']) ? $data['pin_acceso'] : '1234';
+        // Asignación automática de credenciales iniciales simples para primer ingreso:
+        // Contraseña temporal: "farmacia123" | PIN Cambio Rápido: "1234" | PIN Q.F.: "1234"
+        $passwordPlain = ! empty($data['password']) ? $data['password'] : User::DEFAULT_TEMP_PASSWORD;
+        $pinAccesoPlain = ! empty($data['pin_acceso']) ? $data['pin_acceso'] : User::DEFAULT_TEMP_PIN;
+        $pinQfPlain = $esQuimico ? (! empty($data['pin_qf']) ? $data['pin_qf'] : User::DEFAULT_TEMP_PIN) : null;
         $accesoRapido = isset($data['acceso_rapido']) ? (bool) $data['acceso_rapido'] : false;
 
         $nuevo = User::create([
@@ -220,8 +369,8 @@ class UserController extends Controller
             'nombre_completo' => trim($data['nombre_completo']),
             'email' => strtolower(trim($data['email'])),
             'id_rol' => (int) $data['id_rol'],
-            'password_hash' => Hash::make($data['password']),
-            'pin_qf' => ($esQuimico && ! empty($data['pin_qf'])) ? Hash::make($data['pin_qf']) : null,
+            'password_hash' => Hash::make($passwordPlain),
+            'pin_qf' => $pinQfPlain ? Hash::make($pinQfPlain) : null,
             'acceso_rapido' => $accesoRapido,
             'pin_acceso' => Hash::make($pinAccesoPlain),
             'activo' => true,
@@ -232,18 +381,24 @@ class UserController extends Controller
             'nombre' => $nuevo->nombre_completo,
             'id_rol' => $nuevo->id_rol,
             'acceso_rapido' => $nuevo->acceso_rapido,
+            'clave_inicial_temporal' => true,
         ], $request->user());
 
+        $credencialesInfo = "Clave temporal: " . User::DEFAULT_TEMP_PASSWORD . " | PIN turno: " . User::DEFAULT_TEMP_PIN
+            . ($esQuimico ? " | PIN Q.F. inicial: " . User::DEFAULT_TEMP_PIN : "");
+
         return redirect()->route('usuarios.index')
-            ->with('success', "Usuario '{$nuevo->nombre_completo}' registrado correctamente.");
+            ->with('success', "Usuario '{$nuevo->nombre_completo}' creado con éxito ({$credencialesInfo}). Al ingresar por primera vez deberá actualizar su contraseña.");
     }
 
     public function update(Request $request, int $idUsuario)
     {
         $usuario = User::findOrFail($idUsuario);
+        session()->flash('open_modal', 'modal-editar-usuario');
+        session()->flash('edit_user_id', $usuario->id_usuario);
 
         $data = $request->validate([
-            'rut' => ['required', 'string', 'min:8', 'max:15'],
+            'rut' => ['required', 'string', 'min:8', 'max:12'],
             'nombre_completo' => ['required', 'string', 'min:3', 'max:80', 'regex:/^[\pL\s\.\-]+$/u'],
             'email' => [
                 'required',
@@ -261,24 +416,71 @@ class UserController extends Controller
         ]);
 
         if (! RutValidator::validate($data['rut'])) {
-            return back()->with('error', 'El RUN ingresado no es válido.');
+            return back()
+                ->withInput()
+                ->with('open_modal', 'modal-editar-usuario')
+                ->with('edit_user_id', $usuario->id_usuario)
+                ->with('error_field', 'rut')
+                ->with('error', 'El RUN ingresado no es válido (verifique los dígitos y el dígito verificador).');
         }
 
         $formattedRut = RutValidator::format($data['rut']);
         if (User::where('rut', $formattedRut)->where('id_usuario', '!=', $usuario->id_usuario)->exists()) {
-            return back()->with('error', 'Ya existe otro funcionario registrado con ese RUN.');
+            return back()
+                ->withInput()
+                ->with('open_modal', 'modal-editar-usuario')
+                ->with('edit_user_id', $usuario->id_usuario)
+                ->with('error_field', 'rut')
+                ->with('error', 'Ya existe otro funcionario registrado con ese RUN.');
         }
 
         if ($usuario->id_usuario === $request->user()?->id_usuario && ! (bool) $data['activo']) {
-            return back()->with('error', 'No puede deshabilitar su propia cuenta de administrador en uso.');
+            return back()
+                ->withInput()
+                ->with('open_modal', 'modal-editar-usuario')
+                ->with('edit_user_id', $usuario->id_usuario)
+                ->with('error_field', 'activo')
+                ->with('error', 'No puede deshabilitar su propia cuenta de administrador en uso.');
+        }
+
+        if ($usuario->id_usuario === $request->user()?->id_usuario && (int) $data['id_rol'] !== (int) $usuario->id_rol) {
+            return back()
+                ->withInput()
+                ->with('open_modal', 'modal-editar-usuario')
+                ->with('edit_user_id', $usuario->id_usuario)
+                ->with('error_field', 'id_rol')
+                ->with('error', 'Por seguridad operacional, no puede modificar el rol de su propia cuenta de Administrador en sesión.');
         }
 
         $rolSeleccionado = Role::findOrFail((int) $data['id_rol']);
         $esQuimico = $rolSeleccionado->codigo_rol === 'quimico_farmaceutico';
 
         if ($esQuimico && empty($data['pin_qf']) && empty($usuario->pin_qf)) {
-            return back()->with('error', 'Debe asignar un PIN de autorización para el perfil de Químico Farmacéutico.');
+            return back()
+                ->withInput()
+                ->with('open_modal', 'modal-editar-usuario')
+                ->with('edit_user_id', $usuario->id_usuario)
+                ->with('error_field', 'pin_qf')
+                ->with('error', 'Debe asignar un PIN de autorización inicial para el perfil de Químico Farmacéutico.');
         }
+
+        // Segregación de Funciones (SoD): Si el Q.F. ya tiene un PIN criptográfico activo, el Administrador no puede sobrescribirlo para evitar suplantación de firma sanitaria
+        if ($esQuimico && ! empty($usuario->pin_qf) && ! empty($data['pin_qf']) && $request->user()?->id_usuario !== $usuario->id_usuario) {
+            $this->auditLogService->recordSecurityEvent('BLOQUEO_SOD_MODIFICACION_PIN_QF', [
+                'qf_afectado' => $usuario->rut,
+                'nombre_qf' => $usuario->nombre_completo,
+                'detalle' => 'Intento bloqueado: El Administrador no puede sobrescribir el PIN sanitario activo de un Q.F.',
+            ], $request->user());
+
+            return back()
+                ->withInput()
+                ->with('open_modal', 'modal-editar-usuario')
+                ->with('edit_user_id', $usuario->id_usuario)
+                ->with('error_field', 'pin_qf')
+                ->with('error', 'Por segregación de funciones (SoD) y validez de firma sanitaria ISP, el Administrador no puede sobrescribir el PIN criptográfico activo de un Químico Farmacéutico. El profesional debe actualizarlo desde su propio perfil.');
+        }
+
+        session()->forget(['open_modal', 'edit_user_id']);
 
         $pinQfActualizado = $usuario->pin_qf;
         if (! $esQuimico) {
@@ -340,6 +542,11 @@ class UserController extends Controller
         ]);
 
         $usuario = User::findOrFail($idUsuario);
+
+        if ($usuario->id_usuario === $request->user()?->id_usuario && (int) $data['id_rol'] !== (int) $usuario->id_rol) {
+            return back()->with('error', 'Por seguridad operacional, no puede degradar ni cambiar su propio rol de Administrador.');
+        }
+
         $rolAnterior = $usuario->role;
 
         $usuario->update([

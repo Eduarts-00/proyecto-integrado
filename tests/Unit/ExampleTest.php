@@ -94,12 +94,22 @@ class ExampleTest extends TestCase
     }
 
     /**
-     * Validación Matemática RUN Módulo 11 (Capítulo 7.1).
+     * Validación Matemática RUN Módulo 11, formateo con puntos/guion y límite de longitud real (Capítulo 7.1).
      */
     public function test_validacion_matematica_rut_modulo_11(): void
     {
         $this->assertTrue(RutValidator::validate('12.345.678-5'));
         $this->assertTrue(RutValidator::validate('11.222.333-4'));
+        $this->assertTrue(RutValidator::validate('9.876.543-2'));
         $this->assertFalse(RutValidator::validate('12.345.678-0'));
+
+        // Rechaza RUTs con menos o más dígitos que un RUT chileno real (7 a 8 dígitos de cuerpo + 1 DV)
+        $this->assertFalse(RutValidator::validate('1-9'));
+        $this->assertFalse(RutValidator::validate('12.345-6'));
+        $this->assertFalse(RutValidator::validate('123.456.789-5'));
+
+        // Formatea automáticamente agregando puntos y guion y truncando al máximo de 9 caracteres limpios (12 con formato)
+        $this->assertSame('12.345.678-5', RutValidator::format('123456785'));
+        $this->assertSame('18.455.120-K', RutValidator::format('18455120k'));
     }
 }

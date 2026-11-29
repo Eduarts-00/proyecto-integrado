@@ -4,14 +4,29 @@
 
 @section('content')
 @php
+    $role = auth()->user()?->role ?? 'vendedor';
     $canManageStock = auth()->user()->hasPermission('Can_Manage_Stock');
     $canManageMedications = auth()->user()->hasPermission('Can_Manage_Medications');
     $canDarDeBaja = auth()->user()->role === 'quimico_farmaceutico';
     $canToggleLote = $canManageStock || $canManageMedications || $canDarDeBaja || auth()->user()->role === 'administrador';
     $stockFilter = $stockFilter ?? '';
     $orden = $orden ?? '';
+    $tipoProducto = $tipoProducto ?? 'todos';
+    $categoriaFiltro = $categoriaFiltro ?? '';
+    $categoriasMedicamentos = $categoriasMedicamentos ?? collect();
+    $categoriasNoMedicamentos = $categoriasNoMedicamentos ?? collect();
     $reponerMedId = $reponerMedId ?? 0;
     $alertasStockBajo = $alertasStockBajo ?? collect();
+
+    if ($ubicacion === 'CATALOGO') {
+        $countMedsTipo = $medicamentosCatalogo->filter(fn ($m) => (bool) $m->es_medicamento)->count();
+        $countCuidadoTipo = $medicamentosCatalogo->filter(fn ($m) => ! $m->es_medicamento)->count();
+        $countTotalTipo = $medicamentosCatalogo->count();
+    } else {
+        $countMedsTipo = $lotes->filter(fn ($l) => (bool) ($l->medicamento?->es_medicamento ?? true))->count();
+        $countCuidadoTipo = $lotes->filter(fn ($l) => ! ($l->medicamento?->es_medicamento ?? true))->count();
+        $countTotalTipo = $lotes->count();
+    }
 
     // Mapa rápido de lote en Bodega por id_medicamento para traspaso en 1 clic
     $loteBodegaPorMed = ($lotesBodega ?? collect())->keyBy('id_medicamento');
@@ -111,9 +126,66 @@
     </div>
 
     <!-- ========================================================================= -->
-    <!-- BARRA DE BÚSQUEDA PREDICTIVA, ORDENAMIENTO POR STOCK Y FILTROS            -->
+    <!-- BARRA DE CLASIFICACIÓN POR TIPO (MEDICAMENTOS VS NO MEDICAMENTOS) Y CATEGORÍA -->
     <!-- ========================================================================= -->
     <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <!-- 0. Pestañas Rápidas: Catálogo General | Especialidades Farmacéuticas (Medicamentos) | Cuidado Personal y Dermocosmética -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Clasificación por área de farmacia">
+                <button type="button"
+                        id="btn-inv-tipo-todos"
+                        onclick="setInventoryProductType('todos')"
+                        class="px-3.5 py-2 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 {{ $tipoProducto === 'todos' ? 'bg-slate-900 border-slate-900 text-white shadow-2xs' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100' }}">
+                    <span>📦 Todo el Inventario</span>
+                    <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono-code bg-white/20">{{ $countTotalTipo }}</span>
+                </button>
+                <button type="button"
+                        id="btn-inv-tipo-medicamento"
+                        onclick="setInventoryProductType('medicamento')"
+                        class="px-3.5 py-2 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 {{ $tipoProducto === 'medicamentos' ? 'bg-[#1E40AF] border-[#1E40AF] text-white shadow-2xs' : 'bg-blue-50/50 border-blue-200 text-[#1E40AF] hover:bg-blue-100/70' }}">
+                    <span>💊 Medicamentos</span>
+                    <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono-code bg-blue-900/15">{{ $countMedsTipo }}</span>
+                </button>
+                <button type="button"
+                        id="btn-inv-tipo-cuidado"
+                        onclick="setInventoryProductType('cuidado')"
+                        class="px-3.5 py-2 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 {{ $tipoProducto === 'cuidado' ? 'bg-teal-700 border-teal-700 text-white shadow-2xs' : 'bg-teal-50/60 border-teal-200 text-teal-800 hover:bg-teal-100/70' }}">
+                    <span>🧴 Cuidado Personal y Dermocosmética</span>
+                    <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono-code bg-teal-900/15">{{ $countCuidadoTipo }}</span>
+                </button>
+            </div>
+
+            <!-- Selector de Categoría Terapéutica / Línea de Cuidado Personal -->
+            <div class="flex items-center gap-2 w-full lg:w-auto">
+                <label for="inv-filter-categoria" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                    📂 Categoría:
+                </label>
+                <select id="inv-filter-categoria"
+                        onchange="filterInventoryTable()"
+                        class="flex-1 lg:w-72 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:border-[#1E40AF] outline-none">
+                    <option value="">Todas las categorías ({{ $categoriasMedicamentos->count() + $categoriasNoMedicamentos->count() }})</option>
+                    @if($categoriasMedicamentos->isNotEmpty())
+                        <optgroup id="optgroup-cat-meds" label="💊 Especialidades Farmacéuticas ({{ $categoriasMedicamentos->count() }})">
+                            @foreach($categoriasMedicamentos as $catMed)
+                                <option value="{{ $catMed }}" data-cat-tipo="medicamento" {{ $categoriaFiltro === $catMed ? 'selected' : '' }}>
+                                    {{ $catMed }}
+                                </option>
+                            @endforeach
+                        </optgroup>
+                    @endif
+                    @if($categoriasNoMedicamentos->isNotEmpty())
+                        <optgroup id="optgroup-cat-cuidado" label="🧴 Cuidado Personal y Dermocosmética ({{ $categoriasNoMedicamentos->count() }})">
+                            @foreach($categoriasNoMedicamentos as $catCuidado)
+                                <option value="{{ $catCuidado }}" data-cat-tipo="cuidado" {{ $categoriaFiltro === $catCuidado ? 'selected' : '' }}>
+                                    {{ $catCuidado }}
+                                </option>
+                            @endforeach
+                        </optgroup>
+                    @endif
+                </select>
+            </div>
+        </div>
+
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
             <!-- 1. Buscador con Autocompletado en Vivo + Lector EAN -->
             <div class="lg:col-span-4 relative" id="inv-search-wrapper">
@@ -169,14 +241,16 @@
                         class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:border-[#1E40AF] outline-none">
                     @if($ubicacion === 'CATALOGO')
                         <option value="nombre_asc" {{ $orden === '' || $orden === 'nombre_asc' ? 'selected' : '' }}>🔤 Nombre Comercial (A &rarr; Z)</option>
+                        <option value="categoria_asc" {{ $orden === 'categoria_asc' ? 'selected' : '' }}>📂 Categoría Terapéutica / Línea</option>
                         <option value="stock_asc" {{ $orden === 'stock_asc' ? 'selected' : '' }}>📉 Cantidad de Stock: Menor a Mayor</option>
                         <option value="stock_desc" {{ $orden === 'stock_desc' ? 'selected' : '' }}>📈 Cantidad de Stock: Mayor a Menor</option>
                         <option value="precio_desc" {{ $orden === 'precio_desc' ? 'selected' : '' }}>💲 Precio Venta: Mayor a Menor</option>
                     @else
                         <option value="fefo_asc" {{ $orden === '' || $orden === 'fefo_asc' ? 'selected' : '' }}>⏳ Vencimiento FEFO (Próximos primero)</option>
+                        <option value="categoria_asc" {{ $orden === 'categoria_asc' ? 'selected' : '' }}>📂 Categoría Terapéutica / Línea</option>
                         <option value="stock_asc" {{ $orden === 'stock_asc' ? 'selected' : '' }}>📉 Cantidad de Stock: Menor a Mayor</option>
                         <option value="stock_desc" {{ $orden === 'stock_desc' ? 'selected' : '' }}>📈 Cantidad de Stock: Mayor a Menor</option>
-                        <option value="nombre_asc" {{ $orden === 'nombre_asc' ? 'selected' : '' }}>🔤 Medicamento (A &rarr; Z)</option>
+                        <option value="nombre_asc" {{ $orden === 'nombre_asc' ? 'selected' : '' }}>🔤 Producto (A &rarr; Z)</option>
                     @endif
                 </select>
             </div>
@@ -270,7 +344,13 @@
                             <th class="py-3.5 px-4">Código EAN</th>
                             <th class="py-3.5 px-4">
                                 <button type="button" onclick="toggleColumnSort('nombre')" class="inline-flex items-center gap-1 hover:text-slate-800 uppercase font-bold">
-                                    <span>Medicamento / Principio Activo</span>
+                                    <span>Producto / Principio Activo</span>
+                                    <span class="text-slate-400">↕</span>
+                                </button>
+                            </th>
+                            <th class="py-3.5 px-4">
+                                <button type="button" onclick="toggleColumnSort('categoria')" class="inline-flex items-center gap-1 hover:text-slate-800 uppercase font-bold" title="Ordenar por tipo y categoría">
+                                    <span>Tipo y Categoría</span>
                                     <span class="text-slate-400">↕</span>
                                 </button>
                             </th>
@@ -314,29 +394,73 @@
                                 data-code="{{ $med->codigo_barras }}"
                                 data-ean="{{ $med->codigo_barras }}"
                                 data-lab="{{ $med->laboratorio }}"
-                                data-condicion="{{ $esRestringido ? 'retenida' : 'libre' }}"
+                                data-tipo-producto="{{ $med->es_medicamento ? 'medicamento' : 'cuidado' }}"
+                                data-categoria="{{ $med->categoria ?? 'General' }}"
+                                data-condicion="{{ ! $med->es_medicamento ? 'cuidado' : ($esRestringido ? 'retenida' : 'libre') }}"
                                 data-fefo="{{ $med->activo ? 'activo' : 'inactivo' }}"
                                 data-stock-level="{{ $esStockBajo ? 'bajo' : 'optimo' }}"
                                 data-qty="{{ $vitStock }}"
                                 data-total-qty="{{ $totStock }}"
                                 data-price="{{ (float) $med->precio_unitario }}"
                                 data-days="999"
-                                data-badge="{{ $esRestringido ? '🔒 Retenida ISP' : '✓ Venta Libre' }}"
+                                data-badge="{{ ! $med->es_medicamento ? '🧴 Cuidado Personal' : ($esRestringido ? '🔒 Retenida ISP' : '✓ Venta Libre') }}"
                                 data-stock="Vit: {{ $vitStock }} / Bod: {{ $bodStock }}">
                                 <td class="py-3.5 px-4 font-mono-code text-[11px] text-slate-500 whitespace-nowrap">
                                     {{ $med->codigo_barras }}
                                 </td>
                                 <td class="py-3.5 px-4">
                                     <div class="flex items-center gap-2.5">
-                                        @if($foto = $med->imagen_catalogo)
-                                            <img src="{{ $foto }}" alt="" width="44" height="44" loading="lazy" decoding="async" class="h-11 w-11 shrink-0 rounded-md border border-slate-200 bg-white object-contain">
+                                        @php $foto = $med->imagen_catalogo; @endphp
+                                        @if($role === 'administrador')
+                                            <button type="button"
+                                                    onclick="openChangeProductImageModal({{ json_encode([
+                                                        'id_medicamento' => $med->id_medicamento,
+                                                        'nombre_comercial' => $med->nombre_comercial,
+                                                        'codigo_barras' => $med->codigo_barras,
+                                                        'imagen_url' => $foto,
+                                                        'action_url' => route('inventario.medications.update_image', $med->id_medicamento),
+                                                    ]) }})"
+                                                    title="Haz clic para cambiar la fotografía de {{ $med->nombre_comercial }}"
+                                                    class="group relative h-11 w-11 shrink-0 rounded-md border border-slate-200 bg-white overflow-hidden focus:outline-none">
+                                                @if($foto)
+                                                    <img src="{{ $foto }}" alt="" width="44" height="44" loading="lazy" decoding="async" class="h-full w-full object-contain">
+                                                @else
+                                                    <span class="flex h-full w-full items-center justify-center bg-slate-50 text-center text-[9px] text-slate-500">Sin foto</span>
+                                                @endif
+                                                <span class="absolute inset-0 bg-slate-900/70 text-white text-[9px] font-bold hidden group-hover:flex items-center justify-center text-center leading-tight px-0.5">
+                                                    Cambiar foto
+                                                </span>
+                                            </button>
                                         @else
-                                            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-slate-50 text-center text-[9px] text-slate-500">Sin foto</span>
+                                            @if($foto)
+                                                <img src="{{ $foto }}" alt="" width="44" height="44" loading="lazy" decoding="async" class="h-11 w-11 shrink-0 rounded-md border border-slate-200 bg-white object-contain">
+                                            @else
+                                                <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-slate-50 text-center text-[9px] text-slate-500">Sin foto</span>
+                                            @endif
                                         @endif
                                         <div>
                                             <div class="font-bold {{ $med->activo ? 'text-slate-900' : 'text-slate-400 line-through' }}">{{ $med->nombre_comercial }}</div>
-                                            <div class="text-[11px] text-slate-500">{{ $med->principio_activo }} · {{ $med->categoria }}</div>
+                                            <div class="text-[11px] text-slate-500">{{ $med->principio_activo }}</div>
                                         </div>
+                                    </div>
+                                </td>
+                                <td class="py-3.5 px-4 whitespace-nowrap">
+                                    <div class="flex flex-col items-start gap-1">
+                                        @if($med->es_medicamento)
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-[#1E40AF] border border-blue-200">
+                                                💊 Medicamento
+                                            </span>
+                                        @else
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                                                🧴 Cuidado Personal
+                                            </span>
+                                        @endif
+                                        <button type="button"
+                                                onclick="selectInventoryCategory('{{ addslashes($med->categoria ?? 'General') }}')"
+                                                title="Filtrar por categoría {{ $med->categoria ?? 'General' }}"
+                                                class="text-[11px] font-semibold text-slate-600 hover:text-[#1E40AF] hover:underline">
+                                            {{ $med->categoria ?? 'General' }}
+                                        </button>
                                     </div>
                                 </td>
                                 <td class="py-3.5 px-4 text-slate-600 whitespace-nowrap">
@@ -424,6 +548,21 @@
                                             @endif
 
                                             @if($canManageMedications)
+                                                @if($role === 'administrador')
+                                                    <button type="button"
+                                                            onclick="openChangeProductImageModal({{ json_encode([
+                                                                'id_medicamento' => $med->id_medicamento,
+                                                                'nombre_comercial' => $med->nombre_comercial,
+                                                                'codigo_barras' => $med->codigo_barras,
+                                                                'imagen_url' => $med->imagen_catalogo,
+                                                                'action_url' => route('inventario.medications.update_image', $med->id_medicamento),
+                                                            ]) }})"
+                                                            class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-[#1E40AF] font-bold text-[11px] transition"
+                                                            title="Cambiar o subir nueva fotografía para {{ $med->nombre_comercial }}">
+                                                        Cambiar Foto
+                                                    </button>
+                                                @endif
+
                                                 <button type="button"
                                                         onclick="openEditMedicationModal({{ json_encode([
                                                             'id_medicamento' => $med->id_medicamento,
@@ -436,30 +575,31 @@
                                                             'stock_minimo' => $med->umbral_stock_bajo,
                                                             'condicion_receta' => $esRestringido ? 'receta_retenida' : 'venta_libre',
                                                             'activo' => $med->activo ? '1' : '0',
+                                                            'imagen_url' => $med->imagen_catalogo,
                                                             'update_url' => route('inventario.medications.update', $med->id_medicamento),
                                                         ]) }})"
                                                         class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 text-[#1E40AF] font-bold text-[11px] transition">
                                                     Editar
                                                 </button>
 
-                                                @if($med->es_medicamento)
-                                                <form action="{{ route('inventario.medications.toggle_prescription', $med->id_medicamento) }}" method="POST" class="inline">
-                                                    @csrf
-                                                    @method('PATCH')
-                                                    @if($esRestringido)
-                                                        <button type="submit"
-                                                                class="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px] transition"
-                                                                title="Cambiar a Venta Directa sin bloqueo de receta">
-                                                            Venta Libre
-                                                        </button>
-                                                    @else
-                                                        <button type="submit"
-                                                                class="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50/80 hover:bg-amber-100 text-amber-800 font-bold text-[11px] transition"
-                                                                title="Marcar con restricción de Receta Retenida ISP">
-                                                            Receta ISP
-                                                        </button>
-                                                    @endif
-                                                </form>
+                                                @if($med->es_medicamento && $canDarDeBaja)
+                                                    <form action="{{ route('inventario.medications.toggle_prescription', $med->id_medicamento) }}" method="POST" class="inline">
+                                                        @csrf
+                                                        @method('PATCH')
+                                                        @if($esRestringido)
+                                                            <button type="submit"
+                                                                    class="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px] transition"
+                                                                    title="Cambiar a Venta Directa sin bloqueo de receta (Exclusivo Q.F.)">
+                                                                Venta Libre
+                                                            </button>
+                                                        @else
+                                                            <button type="submit"
+                                                                    class="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50/80 hover:bg-amber-100 text-amber-800 font-bold text-[11px] transition"
+                                                                    title="Marcar con restricción de Receta Retenida ISP (Exclusivo Q.F.)">
+                                                                Receta ISP
+                                                            </button>
+                                                        @endif
+                                                    </form>
                                                 @endif
                                             @endif
                                         </div>
@@ -468,8 +608,8 @@
                             </tr>
                         @endforeach
                         <tr id="inv-no-results-row" class="hidden">
-                            <td colspan="{{ ($canManageMedications || $canManageStock) ? 9 : 8 }}" class="py-10 text-center text-slate-500 text-xs">
-                                <div class="font-bold text-slate-700 mb-1">🔍 No se encontraron medicamentos con esos criterios de búsqueda</div>
+                            <td colspan="{{ ($canManageMedications || $canManageStock) ? 10 : 9 }}" class="py-10 text-center text-slate-500 text-xs">
+                                <div class="font-bold text-slate-700 mb-1">🔍 No se encontraron productos con esos criterios de búsqueda</div>
                                 <p class="text-[11px] text-slate-400 mb-3">Intenta con otro nombre comercial, principio activo, código de barras o limpia los filtros activos.</p>
                                 <button type="button" onclick="clearInventoryFilters()" class="px-3.5 py-1.5 rounded-lg bg-[#1E40AF] text-white font-bold text-xs">
                                     Limpiar búsqueda y filtros
@@ -499,7 +639,13 @@
                         <tr class="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-400 bg-slate-50/60 whitespace-nowrap">
                             <th class="py-3.5 px-4">
                                 <button type="button" onclick="toggleColumnSort('nombre')" class="inline-flex items-center gap-1 hover:text-slate-800 uppercase font-bold">
-                                    <span>Medicamento</span>
+                                    <span>Producto</span>
+                                    <span class="text-slate-400">↕</span>
+                                </button>
+                            </th>
+                            <th class="py-3.5 px-4">
+                                <button type="button" onclick="toggleColumnSort('categoria')" class="inline-flex items-center gap-1 hover:text-slate-800 uppercase font-bold" title="Ordenar por tipo y categoría">
+                                    <span>Tipo y Categoría</span>
                                     <span class="text-slate-400">↕</span>
                                 </button>
                             </th>
@@ -554,17 +700,41 @@
                                 data-code="{{ $lote->lote_codigo }}"
                                 data-ean="{{ $medLote?->codigo_barras }}"
                                 data-lab="{{ $medLote?->laboratorio }}"
-                                data-condicion="{{ $esControlado ? 'retenida' : 'libre' }}"
+                                data-tipo-producto="{{ ($medLote?->es_medicamento ?? true) ? 'medicamento' : 'cuidado' }}"
+                                data-categoria="{{ $medLote?->categoria ?? 'General' }}"
+                                data-condicion="{{ ! ($medLote?->es_medicamento ?? true) ? 'cuidado' : ($esControlado ? 'retenida' : 'libre') }}"
                                 data-fefo="{{ $fefoKey }}"
                                 data-stock-level="{{ $esLoteStockBajo ? 'bajo' : 'optimo' }}"
                                 data-qty="{{ (int) $lote->cantidad }}"
                                 data-total-qty="{{ (int) $lote->cantidad }}"
                                 data-price="{{ (float) ($medLote?->precio_unitario ?? 0) }}"
                                 data-days="{{ (int) $dias }}"
-                                data-badge="{{ $esControlado ? '🔒 Retenida' : 'Venta Libre' }}"
+                                data-badge="{{ ! ($medLote?->es_medicamento ?? true) ? '🧴 Cuidado Personal' : ($esControlado ? '🔒 Retenida' : 'Venta Libre') }}"
                                 data-stock="{{ $lote->ubicacion }}: {{ $lote->cantidad }} u. ({{ $dias }}d)">
                                 <td class="py-3.5 px-4 font-medium {{ $lote->activo ? 'text-slate-900' : 'text-slate-500 line-through' }}">
-                                    <div class="flex items-center gap-2">
+                                    <div class="flex items-center gap-2.5">
+                                        @php $fotoLote = $medLote?->imagen_catalogo; @endphp
+                                        @if($role === 'administrador' && $medLote)
+                                            <button type="button"
+                                                    onclick="openChangeProductImageModal({{ json_encode([
+                                                        'id_medicamento' => $medLote->id_medicamento,
+                                                        'nombre_comercial' => $medLote->nombre_comercial,
+                                                        'codigo_barras' => $medLote->codigo_barras,
+                                                        'imagen_url' => $fotoLote,
+                                                        'action_url' => route('inventario.medications.update_image', $medLote->id_medicamento),
+                                                    ]) }})"
+                                                    title="Cambiar fotografía de {{ $medLote->nombre_comercial }}"
+                                                    class="group relative h-10 w-10 shrink-0 rounded-md border border-slate-200 bg-white overflow-hidden focus:outline-none">
+                                                @if($fotoLote)
+                                                    <img src="{{ $fotoLote }}" alt="" width="40" height="40" loading="lazy" decoding="async" class="h-full w-full object-contain">
+                                                @else
+                                                    <span class="flex h-full w-full items-center justify-center bg-slate-50 text-center text-[8px] text-slate-400">Sin foto</span>
+                                                @endif
+                                                <span class="absolute inset-0 bg-slate-900/70 text-white text-[8px] font-bold hidden group-hover:flex items-center justify-center text-center leading-tight px-0.5">
+                                                    Cambiar
+                                                </span>
+                                            </button>
+                                        @endif
                                         @if(! $lote->activo)
                                             <span class="w-2 h-2 rounded-full bg-red-400 shrink-0"></span>
                                         @elseif($sem === 'critico' || $sem === 'vencido')
@@ -586,7 +756,30 @@
                                     </div>
                                 </td>
                                 <td class="py-3.5 px-4 whitespace-nowrap">
-                                    @if($esControlado)
+                                    <div class="flex flex-col items-start gap-1">
+                                        @if($medLote?->es_medicamento ?? true)
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-[#1E40AF] border border-blue-200">
+                                                💊 Medicamento
+                                            </span>
+                                        @else
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                                                🧴 Cuidado Personal
+                                            </span>
+                                        @endif
+                                        <button type="button"
+                                                onclick="selectInventoryCategory('{{ addslashes($medLote?->categoria ?? 'General') }}')"
+                                                title="Filtrar por categoría {{ $medLote?->categoria ?? 'General' }}"
+                                                class="text-[11px] font-semibold text-slate-600 hover:text-[#1E40AF] hover:underline">
+                                            {{ $medLote?->categoria ?? 'General' }}
+                                        </button>
+                                    </div>
+                                </td>
+                                <td class="py-3.5 px-4 whitespace-nowrap">
+                                    @if(! ($medLote?->es_medicamento ?? true))
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap">
+                                            🧴 Cuidado Personal
+                                        </span>
+                                    @elseif($esControlado)
                                         <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200 whitespace-nowrap"
                                               title="Medicamento sujeto a Receta Retenida y autorización del Químico Farmacéutico">
                                             🔒 Retenida
@@ -728,7 +921,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="{{ $canToggleLote ? 10 : 9 }}" class="py-10 text-center text-slate-400 text-xs">
+                                <td colspan="{{ $canToggleLote ? 11 : 10 }}" class="py-10 text-center text-slate-400 text-xs">
                                     @if($ubicacion === 'BAJAS')
                                         No hay lotes dados de baja por caducidad o merma sanitaria en este momento.
                                     @else
@@ -738,7 +931,7 @@
                             </tr>
                         @endforelse
                         <tr id="inv-no-results-row" class="hidden">
-                            <td colspan="{{ $canToggleLote ? 10 : 9 }}" class="py-10 text-center text-slate-500 text-xs">
+                            <td colspan="{{ $canToggleLote ? 11 : 10 }}" class="py-10 text-center text-slate-500 text-xs">
                                 <div class="font-bold text-slate-700 mb-1">🔍 No se encontraron lotes en {{ $ubicacion }} con esos criterios</div>
                                 <p class="text-[11px] text-slate-400 mb-3">Intenta con otro nombre de medicamento, código de lote, laboratorio o limpia los filtros activos.</p>
                                 <button type="button" onclick="clearInventoryFilters()" class="px-3.5 py-1.5 rounded-lg bg-[#1E40AF] text-white font-bold text-xs">
@@ -769,7 +962,7 @@
                 </div>
                 <button type="button" onclick="document.getElementById('modal-nuevo-medicamento').classList.add('hidden')" class="text-slate-300 hover:text-white text-sm font-bold">✕</button>
             </div>
-            <form action="{{ route('inventario.medications.store') }}" method="POST" class="p-5 space-y-4 text-xs">
+            <form action="{{ route('inventario.medications.store') }}" method="POST" enctype="multipart/form-data" class="p-5 space-y-4 text-xs">
                 @csrf
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -818,17 +1011,22 @@
                     </div>
                     <div>
                         <label class="block font-bold text-slate-700 mb-1">Categoría</label>
-                        <input type="text" name="categoria" list="datalist-categorias" placeholder="Ej: Analgésico OTC"
+                        <input type="text" name="categoria" list="datalist-categorias" placeholder="Ej: Analgésicos y Antipiréticos"
                                minlength="2" maxlength="50"
                                class="w-full px-3 py-2 rounded-lg border border-slate-300">
                         <datalist id="datalist-categorias">
-                            <option value="Analgésico OTC"></option>
-                            <option value="Antiinflamatorio OTC"></option>
-                            <option value="Antibiótico"></option>
-                            <option value="Cardiovascular / GES"></option>
-                            <option value="Antidiabético GES"></option>
-                            <option value="Gastroenterología"></option>
-                            <option value="Psicotrópico (Receta Retenida ISP)"></option>
+                            <option value="Analgésicos y Antipiréticos"></option>
+                            <option value="Antiinflamatorios y Antirreumáticos"></option>
+                            <option value="Antibióticos y Antiinfecciosos"></option>
+                            <option value="Cardiovascular e Hipertensión"></option>
+                            <option value="Endocrinología y Diabetes"></option>
+                            <option value="Sistema Respiratorio y Antialérgicos"></option>
+                            <option value="Gastroenterología y Digestivos"></option>
+                            <option value="Neurología y Salud Mental"></option>
+                            <option value="Psicotrópicos y Controlados ISP"></option>
+                            <option value="Ginecología y Urología"></option>
+                            <option value="Dermatología y Oftalmología"></option>
+                            <option value="Vitaminas y Suplementos"></option>
                             @foreach(\App\Models\Medication::CARE_CATEGORIES as $category)
                                 <option value="{{ $category }}"></option>
                             @endforeach
@@ -898,6 +1096,17 @@
                     </div>
                 </div>
 
+                @if($role === 'administrador')
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                        <div>
+                            <label class="block font-bold text-slate-700">Fotografía del Producto (Opcional)</label>
+                            <p class="text-[10px] text-slate-500">Formatos permitidos: WEBP, PNG o JPG (máx. 5 MB)</p>
+                        </div>
+                        <input type="file" name="imagen_producto" accept=".webp,.png,.jpg,.jpeg,image/webp,image/png,image/jpeg"
+                               class="text-[11px] text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-[#1E40AF] hover:file:bg-blue-100">
+                    </div>
+                @endif
+
                 <div class="flex justify-end gap-2 pt-1">
                     <button type="button" onclick="document.getElementById('modal-nuevo-medicamento').classList.add('hidden')"
                             class="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 font-semibold">Cancelar</button>
@@ -916,7 +1125,7 @@
                 <h3 class="font-bold text-sm">Editar Medicamento y Umbral de Stock</h3>
                 <button type="button" onclick="document.getElementById('modal-editar-medicamento').classList.add('hidden')" class="text-white">✕</button>
             </div>
-            <form id="form-editar-medicamento" method="POST" class="p-5 space-y-3.5 text-xs">
+            <form id="form-editar-medicamento" method="POST" enctype="multipart/form-data" class="p-5 space-y-3.5 text-xs">
                 @csrf
                 @method('PUT')
                 <div>
@@ -973,13 +1182,42 @@
                     </div>
                 </div>
                 <div id="edit-med-receta-group" class="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
-                    <label class="block font-bold text-amber-950">Condición de Venta</label>
-                    <select id="edit-med-receta" name="condicion_receta"
-                            class="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white font-semibold text-slate-800">
-                        <option value="venta_libre">✓ Venta Libre</option>
-                        <option value="receta_retenida">🔒 Receta Retenida</option>
-                    </select>
+                    <label class="block font-bold text-amber-950">Condición de Venta Sanitaria (ISP)</label>
+                    @if($canDarDeBaja)
+                        <select id="edit-med-receta" name="condicion_receta"
+                                class="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white font-semibold text-slate-800">
+                            <option value="venta_libre">✓ Venta Libre</option>
+                            <option value="receta_retenida">🔒 Receta Retenida ISP</option>
+                        </select>
+                    @else
+                        <input type="hidden" id="edit-med-receta" name="condicion_receta" value="venta_libre">
+                        <div class="w-full px-3 py-2 rounded-lg border border-amber-200 bg-white/80 text-amber-900 text-[11px] font-semibold">
+                            🔒 Clasificación de Receta Retenida exclusiva del Químico Farmacéutico (Director Técnico ISP)
+                        </div>
+                    @endif
                 </div>
+                @if($role === 'administrador')
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                        <div class="flex items-center gap-3">
+                            <div class="h-14 w-14 rounded-lg border border-slate-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
+                                <img id="edit-med-img-preview" src="" alt="Vista previa" class="hidden h-full w-full object-contain">
+                                <span id="edit-med-img-empty" class="text-[9px] text-slate-400 text-center px-1">Sin foto</span>
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <label class="block font-bold text-slate-700 mb-1">Fotografía del Producto</label>
+                                <input type="file" id="edit-med-input-imagen" name="imagen_producto"
+                                       accept=".webp,.png,.jpg,.jpeg,image/webp,image/png,image/jpeg"
+                                       onchange="previewSelectedImage(this, 'edit-med-img-preview', 'edit-med-img-empty')"
+                                       class="w-full text-[11px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-blue-50 file:text-[#1E40AF] hover:file:bg-blue-100">
+                                <label id="edit-med-remove-img-wrapper" class="hidden mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-red-700 font-medium cursor-pointer">
+                                    <input type="checkbox" id="edit-med-eliminar-imagen" name="eliminar_imagen" value="1" class="rounded border-slate-300 text-red-600">
+                                    <span>Eliminar fotografía actual</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                @endif
+
                 <div class="flex justify-end gap-2 pt-2">
                     <button type="button" onclick="document.getElementById('modal-editar-medicamento').classList.add('hidden')"
                             class="px-4 py-2 rounded-lg border border-slate-300 text-slate-600">Cancelar</button>
@@ -991,7 +1229,116 @@
         </div>
     </div>
 
+    @if($role === 'administrador')
+        <!-- Modal Exclusivo Administrador: Cambiar Fotografía de Producto -->
+        <div id="modal-cambiar-imagen-producto" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden">
+                <div class="bg-[#0F172A] text-white px-5 py-4 flex items-center justify-between">
+                    <div>
+                        <h3 class="font-bold text-sm">Cambiar Fotografía del Producto</h3>
+                        <p id="change-img-subtitle" class="text-[11px] text-slate-300 truncate">Catálogo Farmacéutico</p>
+                    </div>
+                    <button type="button" onclick="document.getElementById('modal-cambiar-imagen-producto').classList.add('hidden')" class="text-slate-400 hover:text-white font-bold">✕</button>
+                </div>
+                <form id="form-cambiar-imagen-producto" method="POST" enctype="multipart/form-data" class="p-5 space-y-4 text-xs">
+                    @csrf
+                    <div class="flex items-center gap-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <div class="h-20 w-20 rounded-xl border border-slate-200 bg-white flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
+                            <img id="change-img-preview" src="" alt="Vista previa" class="hidden h-full w-full object-contain">
+                            <span id="change-img-empty" class="text-[10px] text-slate-400 text-center px-1">Sin foto</span>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <div id="change-img-nombre" class="font-bold text-slate-900 text-sm truncate">Producto</div>
+                            <div id="change-img-ean" class="text-[11px] font-mono-code text-slate-500 mt-0.5">EAN</div>
+                            <p class="text-[11px] text-slate-500 mt-1">
+                                Seleccione una nueva imagen desde su equipo (formatos <strong>JPG, PNG o WEBP</strong>, máx. 5 MB).
+                            </p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1.5">Seleccionar Nueva Fotografía</label>
+                        <input type="file"
+                               id="input-change-img-file"
+                               name="imagen_producto"
+                               accept=".webp,.png,.jpg,.jpeg,image/webp,image/png,image/jpeg"
+                               onchange="previewSelectedImage(this, 'change-img-preview', 'change-img-empty')"
+                               class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-[#1E40AF] file:text-white hover:file:bg-blue-800 cursor-pointer">
+                    </div>
+
+                    <div id="change-img-delete-wrapper" class="hidden pt-1">
+                        <label class="inline-flex items-center gap-2 text-xs text-red-700 font-semibold cursor-pointer">
+                            <input type="checkbox" id="input-change-img-delete" name="eliminar_imagen" value="1" class="rounded border-slate-300 text-red-600">
+                            <span>Eliminar la fotografía actual sin subir una nueva</span>
+                        </label>
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button"
+                                onclick="document.getElementById('modal-cambiar-imagen-producto').classList.add('hidden')"
+                                class="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 font-semibold">
+                            Cancelar
+                        </button>
+                        <button type="submit"
+                                class="px-4 py-2 rounded-lg bg-[#1E40AF] hover:bg-blue-800 text-white font-bold shadow-sm transition">
+                            Guardar Fotografía
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    @endif
+
     <script>
+        function previewSelectedImage(fileInput, imgId, emptyId) {
+            const imgEl = document.getElementById(imgId);
+            const emptyEl = document.getElementById(emptyId);
+            if (!fileInput || !fileInput.files || !fileInput.files[0] || !imgEl) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                imgEl.src = e.target.result;
+                imgEl.classList.remove('hidden');
+                if (emptyEl) emptyEl.classList.add('hidden');
+            };
+            reader.readAsDataURL(fileInput.files[0]);
+        }
+
+        function openChangeProductImageModal(prod) {
+            const modal = document.getElementById('modal-cambiar-imagen-producto');
+            const form = document.getElementById('form-cambiar-imagen-producto');
+            if (!modal || !form) return;
+
+            form.action = prod.action_url;
+            document.getElementById('change-img-nombre').textContent = prod.nombre_comercial || '';
+            document.getElementById('change-img-ean').textContent = 'EAN ' + (prod.codigo_barras || '');
+            document.getElementById('change-img-subtitle').textContent = prod.nombre_comercial || '';
+
+            const fileInput = document.getElementById('input-change-img-file');
+            if (fileInput) fileInput.value = '';
+
+            const delCheck = document.getElementById('input-change-img-delete');
+            if (delCheck) delCheck.checked = false;
+
+            const imgEl = document.getElementById('change-img-preview');
+            const emptyEl = document.getElementById('change-img-empty');
+            const delWrapper = document.getElementById('change-img-delete-wrapper');
+
+            if (prod.imagen_url) {
+                imgEl.src = prod.imagen_url;
+                imgEl.classList.remove('hidden');
+                if (emptyEl) emptyEl.classList.add('hidden');
+                if (delWrapper) delWrapper.classList.remove('hidden');
+            } else {
+                imgEl.src = '';
+                imgEl.classList.add('hidden');
+                if (emptyEl) emptyEl.classList.remove('hidden');
+                if (delWrapper) delWrapper.classList.add('hidden');
+            }
+
+            modal.classList.remove('hidden');
+        }
+
         function openEditMedicationModal(med) {
             const modal = document.getElementById('modal-editar-medicamento');
             const form = document.getElementById('form-editar-medicamento');
@@ -1008,6 +1355,28 @@
             document.getElementById('edit-med-receta').value = med.condicion_receta || 'venta_libre';
             document.getElementById('edit-med-receta-group').classList.toggle('hidden', !med.es_medicamento);
             document.getElementById('edit-med-activo').value = String(med.activo ?? '1');
+
+            const fileInput = document.getElementById('edit-med-input-imagen');
+            if (fileInput) fileInput.value = '';
+            const delCheck = document.getElementById('edit-med-eliminar-imagen');
+            if (delCheck) delCheck.checked = false;
+
+            const imgPreview = document.getElementById('edit-med-img-preview');
+            const imgEmpty = document.getElementById('edit-med-img-empty');
+            const removeWrapper = document.getElementById('edit-med-remove-img-wrapper');
+            if (imgPreview && imgEmpty) {
+                if (med.imagen_url) {
+                    imgPreview.src = med.imagen_url;
+                    imgPreview.classList.remove('hidden');
+                    imgEmpty.classList.add('hidden');
+                    if (removeWrapper) removeWrapper.classList.remove('hidden');
+                } else {
+                    imgPreview.src = '';
+                    imgPreview.classList.add('hidden');
+                    imgEmpty.classList.remove('hidden');
+                    if (removeWrapper) removeWrapper.classList.add('hidden');
+                }
+            }
 
             modal.classList.remove('hidden');
         }
@@ -1403,6 +1772,46 @@
     const CAN_MANAGE_STOCK = {{ $canManageStock ? 'true' : 'false' }};
     const CURRENT_ROLE_LABEL = @json(auth()->user()->role_label);
     const INITIAL_REPONER_MED_ID = {{ (int) ($reponerMedId ?? 0) }};
+    let activeInventoryProductType = @json($tipoProducto === 'medicamentos' ? 'medicamento' : ($tipoProducto === 'cuidado' ? 'cuidado' : 'todos'));
+
+    function setInventoryProductType(tipo) {
+        activeInventoryProductType = tipo;
+
+        const btnTodos = document.getElementById('btn-inv-tipo-todos');
+        const btnMed = document.getElementById('btn-inv-tipo-medicamento');
+        const btnCuidado = document.getElementById('btn-inv-tipo-cuidado');
+
+        if (btnTodos) {
+            btnTodos.className = 'px-3.5 py-2 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 ' +
+                (tipo === 'todos' ? 'bg-slate-900 border-slate-900 text-white shadow-2xs' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100');
+        }
+        if (btnMed) {
+            btnMed.className = 'px-3.5 py-2 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 ' +
+                (tipo === 'medicamento' ? 'bg-[#1E40AF] border-[#1E40AF] text-white shadow-2xs' : 'bg-blue-50/50 border-blue-200 text-[#1E40AF] hover:bg-blue-100/70');
+        }
+        if (btnCuidado) {
+            btnCuidado.className = 'px-3.5 py-2 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 ' +
+                (tipo === 'cuidado' ? 'bg-teal-700 border-teal-700 text-white shadow-2xs' : 'bg-teal-50/60 border-teal-200 text-teal-800 hover:bg-teal-100/70');
+        }
+
+        // Si la categoría seleccionada no pertenece al nuevo tipo elegido, limpiarla
+        const catSelect = document.getElementById('inv-filter-categoria');
+        if (catSelect && catSelect.value !== '' && tipo !== 'todos') {
+            const selOpt = catSelect.selectedOptions[0];
+            if (selOpt && selOpt.getAttribute('data-cat-tipo') && selOpt.getAttribute('data-cat-tipo') !== tipo) {
+                catSelect.value = '';
+            }
+        }
+
+        filterInventoryTable();
+    }
+
+    function selectInventoryCategory(catName) {
+        const catSelect = document.getElementById('inv-filter-categoria');
+        if (!catSelect) return;
+        catSelect.value = catSelect.value === catName ? '' : catName;
+        filterInventoryTable();
+    }
 
     function normalizeInvStr(str) {
         return String(str || '')
@@ -1451,6 +1860,16 @@
             const priceB = parseFloat(b.getAttribute('data-price') || '0');
             const nameA = normalizeInvStr(a.getAttribute('data-name'));
             const nameB = normalizeInvStr(b.getAttribute('data-name'));
+            const tipoA = a.getAttribute('data-tipo-producto') || 'medicamento';
+            const tipoB = b.getAttribute('data-tipo-producto') || 'medicamento';
+            const catA = normalizeInvStr(a.getAttribute('data-categoria'));
+            const catB = normalizeInvStr(b.getAttribute('data-categoria'));
+
+            if (sortMode === 'categoria_asc') {
+                if (tipoA !== tipoB) return tipoA === 'medicamento' ? -1 : 1;
+                if (catA !== catB) return catA.localeCompare(catB);
+                return nameA.localeCompare(nameB);
+            }
 
             if (sortMode === 'stock_asc') {
                 if (qtyA !== qtyB) return qtyA - qtyB;
@@ -1501,6 +1920,8 @@
             sortSelect.value = sortSelect.value === 'stock_asc' ? 'stock_desc' : 'stock_asc';
         } else if (column === 'nombre') {
             sortSelect.value = 'nombre_asc';
+        } else if (column === 'categoria') {
+            sortSelect.value = 'categoria_asc';
         } else if (column === 'precio') {
             sortSelect.value = 'precio_desc';
         } else if (column === 'fefo') {
@@ -1514,6 +1935,7 @@
         const condSelect = document.getElementById('inv-filter-condicion');
         const fefoSelect = document.getElementById('inv-filter-fefo');
         const stockSelect = document.getElementById('inv-filter-stock');
+        const catSelect = document.getElementById('inv-filter-categoria');
         const clearBtn = document.getElementById('btn-clear-inv-search');
         const resetBtn = document.getElementById('btn-reset-inv-filters');
         const counterEl = document.getElementById('inv-visible-counter');
@@ -1524,12 +1946,13 @@
         const condVal = condSelect ? condSelect.value : '';
         const fefoVal = fefoSelect ? fefoSelect.value : '';
         const stockVal = stockSelect ? stockSelect.value : '';
+        const catVal = catSelect ? catSelect.value : '';
 
         if (clearBtn) {
             clearBtn.classList.toggle('hidden', q.length === 0);
         }
         if (resetBtn) {
-            resetBtn.classList.toggle('hidden', q.length === 0 && !condVal && !fefoVal && !stockVal);
+            resetBtn.classList.toggle('hidden', q.length === 0 && !condVal && !fefoVal && !stockVal && !catVal && activeInventoryProductType === 'todos');
         }
 
         const rows = document.querySelectorAll('tr.inv-filterable-row');
@@ -1545,14 +1968,18 @@
             const rowCond = tr.getAttribute('data-condicion') || '';
             const rowFefo = tr.getAttribute('data-fefo') || '';
             const rowStockLevel = tr.getAttribute('data-stock-level') || '';
+            const rowTipo = tr.getAttribute('data-tipo-producto') || 'medicamento';
+            const rowCat = tr.getAttribute('data-categoria') || '';
 
             const matchesSearch = !q || name.includes(q) || sub.includes(q) || code.includes(q) || ean.includes(q) || lab.includes(q) || txt.includes(q);
             const matchesCond = !condVal || rowCond === condVal;
             const matchesFefo = !fefoVal
                 || (fefoVal === 'por_vencer' ? (rowFefo === 'critico' || rowFefo === 'alerta') : rowFefo === fefoVal);
             const matchesStock = !stockVal || rowStockLevel === stockVal;
+            const matchesTipo = activeInventoryProductType === 'todos' || rowTipo === activeInventoryProductType;
+            const matchesCat = !catVal || rowCat === catVal;
 
-            if (matchesSearch && matchesCond && matchesFefo && matchesStock) {
+            if (matchesSearch && matchesCond && matchesFefo && matchesStock && matchesTipo && matchesCat) {
                 tr.style.display = '';
                 visibleCount++;
             } else {
@@ -1973,15 +2400,17 @@
         const condSelect = document.getElementById('inv-filter-condicion');
         const fefoSelect = document.getElementById('inv-filter-fefo');
         const stockSelect = document.getElementById('inv-filter-stock');
+        const catSelect = document.getElementById('inv-filter-categoria');
         const dropdown = document.getElementById('inv-autocomplete-dropdown');
 
         if (input) input.value = '';
         if (condSelect) condSelect.value = '';
         if (fefoSelect) fefoSelect.value = '';
         if (stockSelect) stockSelect.value = '';
+        if (catSelect) catSelect.value = '';
         if (dropdown) dropdown.classList.add('hidden');
 
-        filterInventoryTable('');
+        setInventoryProductType('todos');
     }
 
     function playInvScannerBeep(isAlert) {
@@ -2041,11 +2470,14 @@
         const fefoSelect = document.getElementById('inv-filter-fefo');
         const stockSelect = document.getElementById('inv-filter-stock');
         const sortSelect = document.getElementById('inv-sort-order');
+        const catSelect = document.getElementById('inv-filter-categoria');
 
         if ((sortSelect && sortSelect.value !== '' && sortSelect.value !== 'fefo_asc' && sortSelect.value !== 'nombre_asc') ||
             (input && input.value.trim() !== '') ||
             (fefoSelect && fefoSelect.value !== '') ||
-            (stockSelect && stockSelect.value !== '')) {
+            (stockSelect && stockSelect.value !== '') ||
+            (catSelect && catSelect.value !== '') ||
+            activeInventoryProductType !== 'todos') {
             sortAndFilterInventoryTable();
         }
 

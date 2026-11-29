@@ -47,9 +47,16 @@ class InventoryController extends Controller
         }
 
         $orden = strtolower(trim((string) $request->query('orden', '')));
-        if (! in_array($orden, ['', 'fefo_asc', 'stock_asc', 'stock_desc', 'nombre_asc', 'precio_desc'], true)) {
+        if (! in_array($orden, ['', 'fefo_asc', 'stock_asc', 'stock_desc', 'nombre_asc', 'precio_desc', 'categoria_asc'], true)) {
             $orden = '';
         }
+
+        $tipoProducto = strtolower(trim((string) $request->query('tipo', 'todos')));
+        if (! in_array($tipoProducto, ['todos', 'medicamentos', 'cuidado'], true)) {
+            $tipoProducto = 'todos';
+        }
+
+        $categoriaFiltro = substr(trim((string) $request->query('categoria', '')), 0, 60);
 
         $reponerMedId = max(0, (int) $request->query('reponer_med', 0));
 
@@ -83,6 +90,12 @@ class InventoryController extends Controller
             $lotes = $lotes->sortBy(fn (Batch $b) => strtolower((string) $b->medicamento?->nombre_comercial))->values();
         } elseif ($orden === 'precio_desc') {
             $lotes = $lotes->sortByDesc(fn (Batch $b) => (float) ($b->medicamento?->precio_unitario ?? 0))->values();
+        } elseif ($orden === 'categoria_asc') {
+            $lotes = $lotes->sortBy([
+                fn (Batch $a, Batch $b) => ((bool) ($b->medicamento?->es_medicamento ?? true)) <=> ((bool) ($a->medicamento?->es_medicamento ?? true)),
+                fn (Batch $a, Batch $b) => strtolower((string) ($a->medicamento?->categoria ?? '')) <=> strtolower((string) ($b->medicamento?->categoria ?? '')),
+                fn (Batch $a, Batch $b) => strtolower((string) ($a->medicamento?->nombre_comercial ?? '')) <=> strtolower((string) ($b->medicamento?->nombre_comercial ?? '')),
+            ])->values();
         }
 
         $bajasCount = Batch::where('cantidad', '>', 0)
@@ -123,7 +136,30 @@ class InventoryController extends Controller
             ])->values();
         } elseif ($orden === 'precio_desc') {
             $medicamentosCatalogo = $medicamentosCatalogo->sortByDesc(fn (Medication $m) => (float) $m->precio_unitario)->values();
+        } elseif ($orden === 'categoria_asc') {
+            $medicamentosCatalogo = $medicamentosCatalogo->sortBy([
+                fn (Medication $a, Medication $b) => ((bool) $b->es_medicamento) <=> ((bool) $a->es_medicamento),
+                fn (Medication $a, Medication $b) => strtolower((string) $a->categoria) <=> strtolower((string) $b->categoria),
+                fn (Medication $a, Medication $b) => strtolower((string) $a->nombre_comercial) <=> strtolower((string) $b->nombre_comercial),
+            ])->values();
         }
+
+        // Agrupación de categorías separando Medicamentos vs Productos que no son medicamentos (Cuidado Personal)
+        $categoriasMedicamentos = $medicamentosCatalogo
+            ->filter(fn (Medication $m) => (bool) $m->es_medicamento)
+            ->pluck('categoria')
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values();
+
+        $categoriasNoMedicamentos = $medicamentosCatalogo
+            ->filter(fn (Medication $m) => ! $m->es_medicamento)
+            ->pluck('categoria')
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values();
 
         return view('inventario.index', compact(
             'lotes',
@@ -132,6 +168,10 @@ class InventoryController extends Controller
             'fefo',
             'stockFilter',
             'orden',
+            'tipoProducto',
+            'categoriaFiltro',
+            'categoriasMedicamentos',
+            'categoriasNoMedicamentos',
             'reponerMedId',
             'bajasCount',
             'alertasFefo',
@@ -330,10 +370,14 @@ class InventoryController extends Controller
             'lote_codigo' => ['nullable', 'string', 'min:4', 'max:20', 'regex:/^[A-Za-z0-9\-_]+$/'],
             'ubicacion_inicial' => ['nullable', 'in:BODEGA,VITRINA'],
             'fecha_vencimiento' => ['nullable', 'date', 'date_format:Y-m-d', 'after:today', 'before_or_equal:' . now()->addYears(10)->toDateString()],
+            'imagen_producto' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
         try {
             $medicamento = $this->inventoryService->createMedicationWithInitialBatch($data);
+            if ($request->user()?->role === 'administrador' && $request->hasFile('imagen_producto')) {
+                $medicamento->saveCatalogImage($request->file('imagen_producto'));
+            }
             $esRestringido = $medicamento->requiere_receta || $medicamento->tipo_controlado;
             $cantidadInicial = (int) ($data['cantidad_inicial'] ?? 0);
 
@@ -371,14 +415,34 @@ class InventoryController extends Controller
             'stock_minimo' => ['nullable', 'integer', 'min:1', 'max:500'],
             'condicion_receta' => ['required', 'in:venta_libre,receta_retenida'],
             'activo' => ['required', 'boolean'],
+            'imagen_producto' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'eliminar_imagen' => ['nullable', 'boolean'],
         ]);
 
         if (! (bool) $data['activo'] && $request->user()?->role !== 'quimico_farmaceutico') {
             abort(403, 'Por normativa sanitaria ISP, solo el Químico Farmacéutico está facultado para dar de baja medicamentos.');
         }
 
+        // Segregación de Funciones (SoD): El Administrador puede editar datos comerciales (precio, foto, stock mínimo),
+        // pero no puede alterar la condición sanitaria de Receta Retenida ISP (exclusivo del Químico Farmacéutico).
+        if ($request->user()?->role !== 'quimico_farmaceutico') {
+            $medActual = Medication::findOrFail($idMedicamento);
+            $eraRestringido = (bool) ($medActual->requiere_receta || $medActual->tipo_controlado);
+            $data['condicion_receta'] = $eraRestringido ? 'receta_retenida' : 'venta_libre';
+        }
+
         try {
             $medicamento = $this->inventoryService->updateMedication($idMedicamento, $data);
+
+            if ($request->user()?->role === 'administrador') {
+                if ($request->boolean('eliminar_imagen')) {
+                    $medicamento->removeCatalogImage();
+                }
+                if ($request->hasFile('imagen_producto')) {
+                    $medicamento->saveCatalogImage($request->file('imagen_producto'));
+                }
+            }
+
             $esRestringido = $medicamento->requiere_receta || $medicamento->tipo_controlado;
 
             $this->auditLogService->recordSecurityEvent('ACTUALIZACION_MEDICAMENTO_CATALOGO', [
@@ -397,11 +461,12 @@ class InventoryController extends Controller
 
     /**
      * Cambia rápidamente si un medicamento requiere Receta Retenida (Controlado ISP) o es de Venta Libre.
+     * Exclusivo del Químico Farmacéutico (Director Técnico ISP - D.S. N° 404/466).
      */
     public function togglePrescriptionRestriction(Request $request, int $idMedicamento)
     {
-        if (! $request->user()?->hasPermission('Can_Manage_Medications')) {
-            abort(403, 'No tiene permisos para modificar la restricción de receta.');
+        if ($request->user()?->role !== 'quimico_farmaceutico') {
+            abort(403, 'Por normativa sanitaria ISP (D.S. N° 404/466), solo el Químico Farmacéutico (Director Técnico) está facultado para modificar la condición de Receta Retenida de un medicamento.');
         }
 
         try {
@@ -426,5 +491,49 @@ class InventoryController extends Controller
             : "'{$medicamento->nombre_comercial}' cambió a condición de Venta Directa (sin bloqueo de receta retenida).";
 
         return back()->with('success', $msg);
+    }
+
+    /**
+     * Permite exclusivamente al Administrador General subir, cambiar o eliminar la fotografía
+     * de un producto del catálogo farmacéutico o de cuidado personal.
+     */
+    public function updateMedicationImage(Request $request, int $idMedicamento)
+    {
+        if ($request->user()?->role !== 'administrador') {
+            abort(403, 'Solo el Administrador General está facultado para modificar las fotografías del catálogo.');
+        }
+
+        $medicamento = Medication::findOrFail($idMedicamento);
+
+        $request->validate([
+            'imagen_producto' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'eliminar_imagen' => ['nullable', 'boolean'],
+        ], [
+            'imagen_producto.mimes' => 'La fotografía debe estar en formato JPG, JPEG, PNG o WEBP.',
+            'imagen_producto.max' => 'La fotografía no debe superar los 5 MB.',
+        ]);
+
+        if (! $request->boolean('eliminar_imagen') && ! $request->hasFile('imagen_producto')) {
+            return back()->with('error', 'Seleccione un archivo de imagen (JPG, PNG o WEBP) para actualizar la fotografía.');
+        }
+
+        if ($request->boolean('eliminar_imagen')) {
+            $medicamento->removeCatalogImage();
+            $accionDetalle = 'Eliminación de fotografía del catálogo';
+            $mensaje = "Fotografía de '{$medicamento->nombre_comercial}' eliminada del catálogo.";
+        } else {
+            $medicamento->saveCatalogImage($request->file('imagen_producto'));
+            $accionDetalle = 'Reemplazo de fotografía en el catálogo';
+            $mensaje = "Fotografía de '{$medicamento->nombre_comercial}' actualizada correctamente.";
+        }
+
+        $this->auditLogService->recordSecurityEvent('ACTUALIZACION_IMAGEN_PRODUCTO', [
+            'id_medicamento' => $medicamento->id_medicamento,
+            'nombre_comercial' => $medicamento->nombre_comercial,
+            'codigo_barras' => $medicamento->codigo_barras,
+            'detalle' => $accionDetalle,
+        ], $request->user());
+
+        return back()->with('success', $mensaje);
     }
 }

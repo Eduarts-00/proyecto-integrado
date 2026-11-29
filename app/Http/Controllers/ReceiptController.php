@@ -8,8 +8,20 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
+/**
+ * ============================================================================
+ * CONTROLADOR DE COMPROBANTES DE VENTA: ReceiptController
+ * ============================================================================
+ * Gestiona la consulta, impresión térmica y exportación de boletas y facturas:
+ * - BLOQUE 1 (index): Historial paginado de comprobantes con filtro por folio, tipo y fechas.
+ * - BLOQUE 2 (show): Vista de comprobante individual adaptable a papel térmico de 58 mm u 80 mm.
+ * - BLOQUE 3 (export): Exportación del historial filtrado a Microsoft Excel (.xlsx).
+ * - BLOQUE 4 (filters, sales): Validación de filtros y aislamiento por operador (el Administrador
+ *   visualiza todos los comprobantes; los demás roles solo consultan sus propias ventas).
+ */
 class ReceiptController extends Controller
 {
+    // BLOQUE 1: Listado paginado de boletas y facturas internas
     public function index(Request $request)
     {
         $filters = $this->filters($request);
@@ -18,6 +30,7 @@ class ReceiptController extends Controller
         return view('comprobantes.index', compact('sales', 'filters'));
     }
 
+    // BLOQUE 2: Visualización e impresión térmica (58 mm / 80 mm) de un comprobante
     public function show(Request $request, int $venta)
     {
         $sale = $this->sales($request, [])->with('detalles.medicamento')->findOrFail($venta);
@@ -28,6 +41,7 @@ class ReceiptController extends Controller
         ]);
     }
 
+    // BLOQUE 3: Exportación a Excel (.xlsx) del historial de comprobantes
     public function export(Request $request, ExcelExportService $excel): BinaryFileResponse
     {
         $rows = [];
@@ -66,6 +80,7 @@ class ReceiptController extends Controller
         ])->deleteFileAfterSend();
     }
 
+    // BLOQUE 4: Validación de parámetros de búsqueda y construcción de consulta SQL
     private function filters(Request $request): array
     {
         $rules = [

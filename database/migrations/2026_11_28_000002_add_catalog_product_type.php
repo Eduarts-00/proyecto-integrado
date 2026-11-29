@@ -8,6 +8,9 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
+    /**
+     * Agrega la columna booleana `es_medicamento` para distinguir fármacos de productos de cuidado personal.
+     */
     public function up(): void
     {
         if (! Schema::hasColumn('medicamentos', 'es_medicamento')) {

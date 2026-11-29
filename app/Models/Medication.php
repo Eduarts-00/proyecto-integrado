@@ -90,13 +90,67 @@ class Medication extends Model
     public function getImagenCatalogoAttribute(): ?string
     {
         $barcode = (string) $this->codigo_barras;
-        $path = 'catalogo/fotos/' . $barcode . '.webp';
+        if (! preg_match('/\A[0-9A-Za-z-]+\z/', $barcode)) {
+            return null;
+        }
 
-        if (preg_match('/\A[0-9A-Za-z-]+\z/', $barcode) && is_file(public_path($path))) {
-            return asset($path);
+        foreach (['webp', 'png', 'jpg', 'jpeg'] as $ext) {
+            $path = 'catalogo/fotos/' . $barcode . '.' . $ext;
+            $fullPath = public_path($path);
+            if (is_file($fullPath)) {
+                $mtime = @filemtime($fullPath) ?: time();
+
+                return asset($path) . '?v=' . $mtime;
+            }
         }
 
         return null;
+    }
+
+    /**
+     * Guarda o reemplaza la fotografía del producto en public/catalogo/fotos/{codigo_barras}.{ext}.
+     */
+    public function saveCatalogImage(\Illuminate\Http\UploadedFile $file): string
+    {
+        $barcode = (string) $this->codigo_barras;
+        if (! preg_match('/\A[0-9A-Za-z-]+\z/', $barcode)) {
+            throw new \RuntimeException('Código de barras inválido para almacenar la imagen.');
+        }
+
+        $dir = public_path('catalogo/fotos');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        $this->removeCatalogImage();
+
+        $ext = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'webp');
+        if (! in_array($ext, ['webp', 'png', 'jpg', 'jpeg'], true)) {
+            $ext = 'jpg';
+        }
+
+        $filename = $barcode . '.' . $ext;
+        $file->move($dir, $filename);
+
+        return 'catalogo/fotos/' . $filename;
+    }
+
+    /**
+     * Elimina cualquier fotografía existente asociada al código de barras del producto.
+     */
+    public function removeCatalogImage(): void
+    {
+        $barcode = (string) $this->codigo_barras;
+        if (! preg_match('/\A[0-9A-Za-z-]+\z/', $barcode)) {
+            return;
+        }
+
+        foreach (['webp', 'png', 'jpg', 'jpeg'] as $ext) {
+            $fullPath = public_path('catalogo/fotos/' . $barcode . '.' . $ext);
+            if (is_file($fullPath)) {
+                @unlink($fullPath);
+            }
+        }
     }
 
     public function getRequiresPrescriptionAttribute(): bool

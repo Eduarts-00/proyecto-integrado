@@ -51,7 +51,9 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware(['role:vendedor,quimico_farmaceutico,bodeguero,administrador'])->group(function () {
         Route::get('/perfil', [UserController::class, 'showProfile'])->name('perfil.index');
         Route::put('/perfil/password', [UserController::class, 'updateOwnPassword'])->name('perfil.password');
+        Route::put('/perfil/primer-ingreso', [UserController::class, 'completeFirstLoginPassword'])->name('perfil.first_login_password');
         Route::put('/perfil/datos', [UserController::class, 'updateOwnProfile'])->name('perfil.update');
+        Route::put('/perfil/pin-qf', [UserController::class, 'updateOwnQfPin'])->name('perfil.pin_qf');
     });
 
     /* ------------------------------------------------------------------------
@@ -117,6 +119,11 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/inventario/medicamentos', [InventoryController::class, 'storeMedication'])->name('inventario.medications.store');
         Route::put('/inventario/medicamentos/{idMedicamento}', [InventoryController::class, 'updateMedication'])->name('inventario.medications.update');
         Route::patch('/inventario/medicamentos/{idMedicamento}/receta', [InventoryController::class, 'togglePrescriptionRestriction'])->name('inventario.medications.toggle_prescription');
+    });
+
+    // Gestión de fotografías del catálogo: Exclusivo Administrador General
+    Route::middleware(['role:administrador'])->group(function () {
+        Route::post('/inventario/medicamentos/{idMedicamento}/imagen', [InventoryController::class, 'updateMedicationImage'])->name('inventario.medications.update_image');
     });
 
     Route::middleware(['role:bodeguero,administrador'])->group(function () {

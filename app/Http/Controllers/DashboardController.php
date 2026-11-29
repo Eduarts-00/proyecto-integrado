@@ -167,13 +167,13 @@ class DashboardController extends Controller
             ->orderByDesc('porcentaje_descuento')
             ->get();
 
-        $ultimasVentas = $ventasPeriodo->take(10);
+        $ultimasVentas = $ventasPeriodo->take(50);
 
         // Últimas compras / adquisiciones de medicamentos e ingresos de lotes de stock en Inventario
         $ultimasComprasLotes = Batch::with('medicamento')
             ->where('activo', true)
             ->orderByDesc('id_lote')
-            ->take(8)
+            ->take(50)
             ->get();
 
         $totalMedicamentosActivos = $medicamentos->count();

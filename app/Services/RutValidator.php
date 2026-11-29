@@ -24,12 +24,16 @@ class RutValidator
     ];
 
     /**
-     * BLOQUE 2: Validación principal del RUN (limpia puntos/guiones y comprueba el dígito verificador).
+     * BLOQUE 2: Validación principal del RUN (limpia puntos/guiones, verifica longitud de RUT chileno real
+     * de 7 a 8 dígitos de cuerpo más 1 dígito verificador y comprueba el algoritmo Módulo 11).
      */
     public static function validate(string $rut): bool
     {
         $clean = preg_replace('/[^0-9kK]/', '', strtoupper(trim($rut)));
-        if (strlen($clean) < 2) {
+
+        // Un RUT/RUN chileno real tiene entre 7 y 8 dígitos en el cuerpo + 1 dígito verificador (8 a 9 caracteres limpios)
+        $len = strlen($clean);
+        if ($len < 8 || $len > 9) {
             return false;
         }
 
@@ -44,7 +48,12 @@ class RutValidator
             return false;
         }
 
-        return self::calculateDv((int) $body) === $dv;
+        $bodyInt = (int) $body;
+        if ($bodyInt < 1000000 || $bodyInt > 99999999) {
+            return false;
+        }
+
+        return self::calculateDv($bodyInt) === $dv;
     }
 
     /**
@@ -77,6 +86,7 @@ class RutValidator
 
     /**
      * BLOQUE 4: Formateador estándar chileno (ej. "123456785" -> "12.345.678-5").
+     * Limita estrictamente a un máximo de 8 dígitos de cuerpo + 1 dígito verificador (12 caracteres con puntos y guion).
      */
     public static function format(string $rut): string
     {
@@ -85,6 +95,7 @@ class RutValidator
             return $rut;
         }
 
+        $clean = substr($clean, 0, 9);
         $body = substr($clean, 0, -1);
         $dv = substr($clean, -1);
 
