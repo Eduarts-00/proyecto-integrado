@@ -389,7 +389,9 @@
                             })->implode(' • ');
                         @endphp
                         <tr class="hover:bg-slate-50/80">
-                            <td class="py-3 px-4 font-mono-code font-bold text-slate-900 whitespace-nowrap">#{{ $v->id_venta }}</td>
+                            <td class="py-3 px-4 font-mono-code font-bold text-slate-900 whitespace-nowrap">
+                                <a class="text-blue-800 underline" href="{{ route('comprobantes.show', $v) }}">{{ $v->folio_documento }}</a>
+                            </td>
                             <td class="py-3 px-4 font-mono-code text-[11px] text-slate-500 whitespace-nowrap">{{ $v->fecha_venta?->format('d-m-Y H:i') }}</td>
                             <td class="py-3 px-4 text-slate-700 font-medium whitespace-nowrap">{{ $v->usuario?->nombre_completo ?? 'Mesón POS' }}</td>
                             <td class="py-3 px-4 text-[11px] text-slate-600 max-w-md truncate" title="{{ $itemsStr }}">

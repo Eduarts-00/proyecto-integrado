@@ -22,9 +22,10 @@
                 <!-- Buscador Predictivo con Sugerencias Instantáneas -->
                 <div class="lg:col-span-7 relative" id="search-autocomplete-wrapper">
                     <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                        Buscador de Medicamentos (Sugerencias en vivo)
+                        Buscar productos
                     </label>
                     <form action="{{ route('pos.index') }}" method="GET" class="flex gap-1.5" autocomplete="off">
+                        <input type="hidden" name="tipo" value="{{ $tipoCatalogo }}">
                         @if(($categoriaFiltro ?? '') !== '')
                             <input type="hidden" name="categoria" value="{{ $categoriaFiltro }}">
                         @endif
@@ -39,7 +40,7 @@
                                    value="{{ $search }}"
                                    maxlength="100"
                                    autocomplete="off"
-                                   placeholder="Escribe las primeras letras (ej: Paracetamol, Losartán, Amox...)"
+                                   placeholder="Nombre, marca, categoría o código de barras"
                                    class="w-full pl-9 pr-8 py-2.5 text-xs rounded-lg border border-slate-300 focus:border-[#1E40AF] focus:ring-2 focus:ring-blue-100 outline-none font-medium text-slate-800">
                             <button type="button"
                                     id="btn-clear-search"
@@ -100,13 +101,18 @@
                 </div>
             </div>
 
-            <!-- Filtros Rápidos por Categoría Terapéutica y Cobertura de Convenio -->
+            <nav class="flex flex-wrap gap-1.5" aria-label="Tipo de producto">
+                @foreach(['todos' => 'Todos', 'medicamentos' => 'Medicamentos', 'cuidado' => 'Belleza y cuidado'] as $tipo => $label)
+                    <a href="{{ route('pos.index', array_merge(request()->only(['q', 'solo_convenio']), ['tipo' => $tipo])) }}"
+                       @if($tipoCatalogo === $tipo) aria-current="page" @endif
+                       class="px-3 py-1.5 rounded-lg border text-xs font-bold {{ $tipoCatalogo === $tipo ? 'bg-blue-700 border-blue-700 text-white' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100' }}">{{ $label }}</a>
+                @endforeach
+            </nav>
             <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <form action="{{ route('pos.index') }}" method="GET" class="flex flex-wrap items-center gap-2 text-xs w-full sm:w-auto">
-                    @if($search !== '')
-                        <input type="hidden" name="q" value="{{ $search }}">
-                    @endif
-                    <select id="pos-category-select" name="categoria" onchange="filterCatalogInPage()"
+                <form id="pos-catalog-filters" action="{{ route('pos.index') }}" method="GET" class="flex flex-wrap items-center gap-2 text-xs w-full sm:w-auto">
+                    <input type="hidden" name="tipo" value="{{ $tipoCatalogo }}">
+                    <input type="hidden" name="q" value="{{ $search }}">
+                    <select id="pos-category-select" name="categoria" aria-label="Categoría" onchange="submitCatalogFilters()"
                             class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700">
                         <option value="">📂 Todas las categorías ({{ $categoriasDisponibles->count() ?? 0 }})</option>
                         @foreach($categoriasDisponibles ?? [] as $cat)
@@ -120,7 +126,7 @@
                         <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50/70 text-[#1E40AF] font-bold text-xs cursor-pointer select-none">
                             <input type="checkbox" id="pos-only-covered" name="solo_convenio" value="1"
                                    {{ ($soloConvenio ?? false) ? 'checked' : '' }}
-                                   onchange="filterCatalogInPage()"
+                                   onchange="submitCatalogFilters()"
                                    class="rounded border-blue-300 text-[#1E40AF]">
                             <span>🏷️ Solo cubiertos por {{ $selectedConvenio->nombre_convenio }}</span>
                         </label>
@@ -128,7 +134,7 @@
                 </form>
 
                 <span id="catalog-visible-counter" class="text-[11px] font-semibold text-slate-400">
-                    Mostrando {{ $medicamentos->count() }} medicamentos
+                    Mostrando {{ $medicamentos->count() }} productos
                 </span>
             </div>
         </div>
@@ -153,6 +159,15 @@
                          data-cubierto="{{ $pctCat > 0 ? '1' : '0' }}">
 
                         <div class="flex items-start justify-between gap-2">
+                            @if($foto = $med->imagen_catalogo)
+                                <a href="{{ $foto }}" target="_blank" rel="noopener" class="shrink-0 rounded-lg"
+                                   aria-label="Ampliar foto de {{ $med->nombre_comercial }}">
+                                    <img src="{{ $foto }}" alt="" width="68" height="68" loading="lazy" decoding="async"
+                                         class="w-[68px] h-[68px] rounded-lg border border-slate-200 bg-white object-contain">
+                                </a>
+                            @else
+                                <span class="flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[10px] text-slate-500">Sin foto</span>
+                            @endif
                             <div class="min-w-0">
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                     <span class="font-bold text-xs text-slate-900">{{ $med->nombre_comercial }}</span>
@@ -160,7 +175,7 @@
                                         <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-red-100 text-red-700 border border-red-200 whitespace-nowrap">
                                             🔒 Retenida
                                         </span>
-                                    @else
+                                    @elseif($med->es_medicamento)
                                         <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold bg-emerald-100 text-emerald-700 whitespace-nowrap">
                                             Venta Libre
                                         </span>
@@ -258,8 +273,8 @@
                 @endforeach
             </div>
 
-            <div id="catalog-empty-msg" class="hidden py-12 text-center text-slate-400 text-xs">
-                No se encontraron medicamentos con ese criterio.
+            <div id="catalog-empty-msg" class="{{ $medicamentos->isEmpty() ? '' : 'hidden' }} py-12 text-center text-slate-400 text-xs">
+                No se encontraron productos con ese criterio.
             </div>
         </div>
     </div>
@@ -502,7 +517,7 @@
                 @if(empty($cartDetailed))
                     <button type="button" disabled
                             class="w-full py-3 px-4 rounded-xl bg-slate-200 text-slate-400 font-bold text-xs cursor-not-allowed">
-                        💳 Procesar Pago y Emitir Boleta
+                        Procesar pago y emitir comprobante
                     </button>
                 @elseif($hasControlledItems && !$allControlledAuthorized)
                     <button type="button" onclick="document.getElementById('modal-qf-pin').classList.remove('hidden')"
@@ -510,11 +525,12 @@
                         🛡️ Autorizar Receta con PIN Q.F. y Cobrar
                     </button>
                 @else
-                    <form action="{{ route('pos.checkout') }}" method="POST">
+                    <form action="{{ route('pos.checkout') }}" method="POST" class="space-y-3">
                         @csrf
+                        @include('pos.checkout-document')
                         <button type="submit"
                                 class="w-full py-3 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition">
-                            💳 Procesar Pago y Emitir Boleta
+                            Procesar pago y emitir comprobante
                         </button>
                     </form>
                 @endif
@@ -526,7 +542,7 @@
             @php /** @var \App\Models\Sale $boleta */ $boleta = session('boleta_emitida'); @endphp
             <div class="bg-emerald-50/90 rounded-xl border border-emerald-300 p-4 shadow-sm text-xs space-y-2">
                 <div class="flex items-center justify-between border-b border-emerald-200 pb-2">
-                    <span class="font-extrabold text-emerald-900">🧾 BOLETA ELECTRÓNICA #{{ $boleta->id_venta }}</span>
+                    <span class="font-extrabold text-emerald-900">{{ $boleta->nombre_documento }} {{ $boleta->folio_documento }}</span>
                     <span class="px-2 py-0.5 rounded bg-emerald-200 text-emerald-900 font-bold text-[10px]">EMITIDA</span>
                 </div>
                 <div class="text-[11px] text-emerald-800 space-y-1">
@@ -535,6 +551,8 @@
                     <div><strong>Descuento Aplicado:</strong> <span class="font-mono-code">-${{ number_format($boleta->descuento_total, 0, ',', '.') }}</span></div>
                     <div><strong>Total Pagado:</strong> <span class="font-mono-code font-bold">${{ number_format($boleta->total, 0, ',', '.') }}</span></div>
                 </div>
+                <a class="inline-block rounded-lg bg-emerald-800 px-3 py-2 font-bold text-white"
+                   href="{{ route('comprobantes.show', $boleta) }}">Ver e imprimir comprobante</a>
             </div>
         @endif
     </div>
@@ -543,7 +561,7 @@
 
 <!-- Modal de Autorización Q.F. en Mostrador -->
 <div id="modal-qf-pin" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full border-2 border-[#EF4444] shadow-2xl overflow-hidden">
+    <div class="bg-white rounded-2xl max-w-md w-full max-h-[90vh] border-2 border-[#EF4444] shadow-2xl overflow-y-auto">
         <div class="bg-[#EF4444] text-white px-5 py-4 flex items-center justify-between">
             <div class="flex items-center gap-2.5">
                 <span class="text-lg">🛡️</span>
@@ -600,13 +618,17 @@
                 </div>
             </div>
 
+            @if($hasControlledItems && !$allControlledAuthorized)
+                @include('pos.checkout-document')
+            @endif
+
             <div class="flex justify-end gap-2 pt-2">
                 <button type="button" onclick="document.getElementById('modal-qf-pin').classList.add('hidden')"
                         class="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 font-semibold">
                     Cancelar
                 </button>
                 <button type="submit" class="px-4 py-2 rounded-lg bg-[#EF4444] hover:bg-red-700 text-white font-bold shadow-md">
-                    ✓ Autorizar y Emitir Boleta
+                    Autorizar y emitir comprobante
                 </button>
             </div>
         </form>
@@ -738,7 +760,7 @@
             const cardCat = card.getAttribute('data-categoria') || '';
             const cardCubierto = card.getAttribute('data-cubierto') === '1';
 
-            const matchQ = !q || nombre.startsWith(q) || principio.startsWith(q) || nombre.includes(q) || principio.includes(q) || lab.includes(q) || ean.includes(q);
+            const matchQ = !q || nombre.includes(q) || principio.includes(q) || lab.includes(q) || ean.includes(q) || normStr(cardCat).includes(q);
             const matchCat = !cat || cardCat === cat;
             const matchCov = !onlyCovered || cardCubierto;
 
@@ -752,7 +774,7 @@
 
         const counterEl = document.getElementById('catalog-visible-counter');
         if (counterEl) {
-            counterEl.textContent = `Mostrando ${visibleCount} medicamento(s)`;
+            counterEl.textContent = `Mostrando ${visibleCount} productos`;
         }
         const emptyEl = document.getElementById('catalog-empty-msg');
         if (emptyEl) {
@@ -760,6 +782,12 @@
         }
 
         renderAutocompleteSuggestions(rawQuery, q);
+    }
+
+    function submitCatalogFilters() {
+        const form = document.getElementById('pos-catalog-filters');
+        form.elements.q.value = document.getElementById('pos-search-input').value.trim();
+        form.submit();
     }
 
     function renderAutocompleteSuggestions(rawQuery, q) {
@@ -785,7 +813,7 @@
 
             if (nNombre.startsWith(q) || nPrincipio.startsWith(q)) {
                 startsWithMatches.push({ ...item, matchType: 'starts' });
-            } else if (nNombre.includes(q) || nPrincipio.includes(q) || nEan.includes(q)) {
+            } else if (nNombre.includes(q) || nPrincipio.includes(q) || nEan.includes(q) || normStr(item.laboratorio).includes(q) || normStr(item.categoria).includes(q)) {
                 containsMatches.push({ ...item, matchType: 'contains' });
             }
         });
@@ -946,6 +974,11 @@
         if (!codeInput) return true;
 
         const rawVal = codeInput.value.trim();
+        if (/^FNP-[0-9]{1,10}$/i.test(rawVal)) {
+            e.preventDefault();
+            window.location.assign(@json(route('comprobantes.index')) + '?folio=' + encodeURIComponent(rawVal));
+            return false;
+        }
         const parsed = parseBarcodeToken(rawVal);
         const finalQty = parsed.qty !== null ? parsed.qty : parseInt(qtyInput?.value || '1', 10);
 
@@ -965,6 +998,15 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
+        document.querySelectorAll('[data-checkout-document]').forEach(section => {
+            const selector = section.querySelector('select');
+            const fields = section.querySelector('[data-invoice-fields]');
+            selector.addEventListener('change', () => {
+                const isInvoice = selector.value === 'FACTURA';
+                fields.hidden = !isInvoice;
+                fields.disabled = !isInvoice;
+            });
+        });
         const searchInput = document.getElementById('pos-search-input');
         const wrapper = document.getElementById('search-autocomplete-wrapper');
         const dropdown = document.getElementById('autocomplete-dropdown');
@@ -1028,8 +1070,7 @@
                 wedgeBuffer = '';
                 if (barcodeInput && barcodeForm) {
                     barcodeInput.value = scannedCode;
-                    handleBarcodeFormSubmit();
-                    barcodeForm.submit();
+                    barcodeForm.requestSubmit();
                 }
             } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
                 wedgeBuffer += e.key;

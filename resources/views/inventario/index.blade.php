@@ -327,10 +327,17 @@
                                     {{ $med->codigo_barras }}
                                 </td>
                                 <td class="py-3.5 px-4">
-                                    <div class="font-bold {{ $med->activo ? 'text-slate-900' : 'text-slate-400 line-through' }}">
-                                        {{ $med->nombre_comercial }}
+                                    <div class="flex items-center gap-2.5">
+                                        @if($foto = $med->imagen_catalogo)
+                                            <img src="{{ $foto }}" alt="" width="44" height="44" loading="lazy" decoding="async" class="h-11 w-11 shrink-0 rounded-md border border-slate-200 bg-white object-contain">
+                                        @else
+                                            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-slate-50 text-center text-[9px] text-slate-500">Sin foto</span>
+                                        @endif
+                                        <div>
+                                            <div class="font-bold {{ $med->activo ? 'text-slate-900' : 'text-slate-400 line-through' }}">{{ $med->nombre_comercial }}</div>
+                                            <div class="text-[11px] text-slate-500">{{ $med->principio_activo }} · {{ $med->categoria }}</div>
+                                        </div>
                                     </div>
-                                    <div class="text-[11px] text-slate-400">{{ $med->principio_activo }}</div>
                                 </td>
                                 <td class="py-3.5 px-4 text-slate-600 whitespace-nowrap">
                                     {{ $med->laboratorio }}
@@ -387,7 +394,9 @@
                                     @endif
                                 </td>
                                 <td class="py-3.5 px-4 text-center whitespace-nowrap">
-                                    @if($esRestringido)
+                                    @if(! $med->es_medicamento)
+                                        <span class="text-slate-500">Cuidado personal</span>
+                                    @elseif($esRestringido)
                                         <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700 border border-red-200 whitespace-nowrap">
                                             🔒 Retenida ISP
                                         </span>
@@ -422,6 +431,7 @@
                                                             'principio_activo' => $med->principio_activo,
                                                             'laboratorio' => $med->laboratorio,
                                                             'categoria' => $med->categoria,
+                                                            'es_medicamento' => $med->es_medicamento,
                                                             'precio_unitario' => $med->precio_unitario,
                                                             'stock_minimo' => $med->umbral_stock_bajo,
                                                             'condicion_receta' => $esRestringido ? 'receta_retenida' : 'venta_libre',
@@ -432,6 +442,7 @@
                                                     Editar
                                                 </button>
 
+                                                @if($med->es_medicamento)
                                                 <form action="{{ route('inventario.medications.toggle_prescription', $med->id_medicamento) }}" method="POST" class="inline">
                                                     @csrf
                                                     @method('PATCH')
@@ -449,6 +460,7 @@
                                                         </button>
                                                     @endif
                                                 </form>
+                                                @endif
                                             @endif
                                         </div>
                                     </td>
@@ -805,7 +817,7 @@
                         </datalist>
                     </div>
                     <div>
-                        <label class="block font-bold text-slate-700 mb-1">Categoría Terapéutica</label>
+                        <label class="block font-bold text-slate-700 mb-1">Categoría</label>
                         <input type="text" name="categoria" list="datalist-categorias" placeholder="Ej: Analgésico OTC"
                                minlength="2" maxlength="50"
                                class="w-full px-3 py-2 rounded-lg border border-slate-300">
@@ -817,8 +829,18 @@
                             <option value="Antidiabético GES"></option>
                             <option value="Gastroenterología"></option>
                             <option value="Psicotrópico (Receta Retenida ISP)"></option>
+                            @foreach(\App\Models\Medication::CARE_CATEGORIES as $category)
+                                <option value="{{ $category }}"></option>
+                            @endforeach
                         </datalist>
                     </div>
+                    <label class="block font-bold text-slate-700">
+                        Tipo de producto
+                        <select name="es_medicamento" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal">
+                            <option value="1">Medicamento</option>
+                            <option value="0">Belleza y cuidado</option>
+                        </select>
+                    </label>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
@@ -917,6 +939,11 @@
                                class="w-full px-3 py-2 rounded-lg border border-slate-300">
                     </div>
                 </div>
+                <label class="block font-bold text-slate-700">
+                    Categoría
+                    <input id="edit-med-categoria" name="categoria" type="text" list="datalist-categorias" minlength="2" maxlength="50"
+                           class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal">
+                </label>
                 <div class="grid grid-cols-3 gap-2.5">
                     <div>
                         <label class="block font-bold text-slate-700 mb-1">Precio Venta ($)</label>
@@ -945,7 +972,7 @@
                         @endif
                     </div>
                 </div>
-                <div class="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
+                <div id="edit-med-receta-group" class="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
                     <label class="block font-bold text-amber-950">Condición de Venta</label>
                     <select id="edit-med-receta" name="condicion_receta"
                             class="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white font-semibold text-slate-800">
@@ -974,10 +1001,12 @@
             document.getElementById('edit-med-nombre').value = med.nombre_comercial || '';
             document.getElementById('edit-med-principio').value = med.principio_activo || '';
             document.getElementById('edit-med-laboratorio').value = med.laboratorio || '';
+            document.getElementById('edit-med-categoria').value = med.categoria || '';
             document.getElementById('edit-med-precio').value = Math.round(med.precio_unitario || 0);
             const stockMinEl = document.getElementById('edit-med-stock-min');
             if (stockMinEl) stockMinEl.value = med.stock_minimo || 25;
             document.getElementById('edit-med-receta').value = med.condicion_receta || 'venta_libre';
+            document.getElementById('edit-med-receta-group').classList.toggle('hidden', !med.es_medicamento);
             document.getElementById('edit-med-activo').value = String(med.activo ?? '1');
 
             modal.classList.remove('hidden');

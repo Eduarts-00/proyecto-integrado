@@ -19,6 +19,11 @@ class Medication extends Model
 {
     use HasFactory;
 
+    public const CARE_CATEGORIES = [
+        'Shampoo', 'Acondicionador', 'Cuidado infantil', 'Higiene personal',
+        'Cuidado corporal', 'Cuidado facial', 'Maquillaje', 'Protección solar',
+    ];
+
     /* ------------------------------------------------------------------------
      * BLOQUE 1: Configuración de Tabla, Campos y Conversión de Tipos de Datos
      * ------------------------------------------------------------------------ */
@@ -31,6 +36,7 @@ class Medication extends Model
         'principio_activo',
         'laboratorio',
         'categoria',
+        'es_medicamento',
         'precio_unitario',
         'requiere_receta',
         'tipo_controlado',
@@ -42,6 +48,7 @@ class Medication extends Model
     {
         return [
             'precio_unitario' => 'float',
+            'es_medicamento' => 'boolean',
             'requiere_receta' => 'boolean',
             'tipo_controlado' => 'boolean',
             'stock_minimo' => 'integer',
@@ -78,6 +85,18 @@ class Medication extends Model
     public function getBarcodeAttribute(): string
     {
         return $this->codigo_barras;
+    }
+
+    public function getImagenCatalogoAttribute(): ?string
+    {
+        $barcode = (string) $this->codigo_barras;
+        $path = 'catalogo/fotos/' . $barcode . '.webp';
+
+        if (preg_match('/\A[0-9A-Za-z-]+\z/', $barcode) && is_file(public_path($path))) {
+            return asset($path);
+        }
+
+        return null;
     }
 
     public function getRequiresPrescriptionAttribute(): bool

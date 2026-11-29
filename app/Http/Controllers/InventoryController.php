@@ -322,6 +322,7 @@ class InventoryController extends Controller
             'principio_activo' => ['required', 'string', 'min:3', 'max:60'],
             'laboratorio' => ['required', 'string', 'min:2', 'max:50'],
             'categoria' => ['nullable', 'string', 'min:2', 'max:50'],
+            'es_medicamento' => ['sometimes', 'boolean'],
             'precio_unitario' => ['required', 'numeric', 'min:1', 'max:' . InventoryService::MAX_PRECIO_UNITARIO],
             'stock_minimo' => ['nullable', 'integer', 'min:1', 'max:500'],
             'condicion_receta' => ['required', 'in:venta_libre,receta_retenida'],
@@ -403,7 +404,15 @@ class InventoryController extends Controller
             abort(403, 'No tiene permisos para modificar la restricción de receta.');
         }
 
-        $medicamento = $this->inventoryService->togglePrescriptionRestriction($idMedicamento);
+        try {
+            $medicamento = $this->inventoryService->togglePrescriptionRestriction($idMedicamento);
+        } catch (RuntimeException $e) {
+            if ($e->getCode() !== 422) {
+                throw $e;
+            }
+
+            return back()->with('error', $e->getMessage());
+        }
         $nuevoEstadoControlado = (bool) ($medicamento->requiere_receta || $medicamento->tipo_controlado);
 
         $this->auditLogService->recordSecurityEvent('CAMBIO_RESTRICCION_RECETA_ISP', [

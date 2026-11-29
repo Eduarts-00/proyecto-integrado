@@ -51,6 +51,20 @@ php artisan serve
 
 Acceder en el navegador a: `http://127.0.0.1:8000`
 
+Para actualizar una instalación existente, ejecuta `php artisan migrate`. La actualización añade el catálogo de belleza y cuidado y habilita la emisión de comprobantes sin reiniciar la base de datos.
+
+## Catálogo y comprobantes
+
+- En **Punto de Venta → Belleza y cuidado** puedes filtrar shampoo, acondicionador, cuidado infantil, higiene, cuidado facial y corporal, maquillaje y protección solar. El surtido se basa en las categorías de Cruz Verde y Salcobrand. Los códigos EAN, precios y existencias del surtido agregado son de demostración.
+- El catálogo muestra fotos de envases publicadas por farmacias y fabricantes. Si falta una coincidencia verificable, la ficha muestra **Sin foto**. El origen de cada imagen está en el [registro de fuentes](public/catalogo/fuentes.json).
+- Al cobrar, elige **Boleta interna** o **Factura interna**. La factura solicita el RUT y los datos comerciales del receptor. Los comprobantes se mantienen en el historial y tienen un folio `FNP-` que puedes escribir o escanear con un lector USB compatible con Code 39.
+- En **Boletas y facturas** puedes buscar por folio, tipo o fechas, descargar el resultado en Excel y abrir un comprobante. Para imprimir, elige 58 u 80 mm y selecciona la impresora con ese tamaño de papel en el diálogo del navegador. Desde el mismo diálogo puedes guardar como PDF.
+- Los comprobantes son internos y carecen de validez tributaria. La emisión oficial requiere una integración habilitada por el SII.
+
+## HTTPS en un servidor
+
+Configura TLS en el servidor web o en un proxy inverso y fija `APP_URL` a la URL pública con esquema `https://`. FarmaNet redirige las solicitudes de lectura recibidas por HTTP, rechaza los envíos por HTTP y activa HSTS y cookies seguras. Si TLS termina en un proxy, este debe preservar el `Host` público, establecer `X-Forwarded-Proto` y aparecer en `TRUSTED_PROXIES` con su IP o CIDR. El servidor de desarrollo ligado a `127.0.0.1` sigue funcionando con su configuración HTTP local.
+
 ---
 
 ## Ejecución del Plan de Pruebas (QA — PHPUnit)

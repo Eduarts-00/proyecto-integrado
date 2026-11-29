@@ -12,6 +12,7 @@ use App\Services\SaleService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 /**
@@ -38,9 +39,16 @@ class SaleController extends Controller
     {
         $search = trim((string) $request->query('q', ''));
         $categoriaFiltro = trim((string) $request->query('categoria', ''));
+        $tipoCatalogo = $request->query('tipo', 'todos');
+        if (! in_array($tipoCatalogo, ['todos', 'medicamentos', 'cuidado'], true)) {
+            $tipoCatalogo = 'todos';
+        }
         $soloConvenio = (bool) $request->boolean('solo_convenio', false);
 
-        $categoriasDisponibles = Medication::where('activo', true)
+        $catalogoQuery = Medication::query()->where('activo', true);
+        $catalogoPorTipo = (clone $catalogoQuery)->when($tipoCatalogo !== 'todos',
+            fn ($query) => $query->where('es_medicamento', $tipoCatalogo === 'medicamentos'));
+        $categoriasDisponibles = (clone $catalogoPorTipo)
             ->select('categoria')
             ->distinct()
             ->orderBy('categoria')
@@ -48,7 +56,7 @@ class SaleController extends Controller
             ->filter()
             ->values();
 
-        $medicamentosQuery = Medication::where('activo', true)->with(['lotes' => function ($q) {
+        $medicamentosQuery = (clone $catalogoPorTipo)->with(['lotes' => function ($q) {
             $q->where('activo', true)
                 ->where('ubicacion', 'VITRINA')
                 ->where('cantidad', '>', 0)
@@ -200,6 +208,7 @@ class SaleController extends Controller
             'search',
             'categoriasDisponibles',
             'categoriaFiltro',
+            'tipoCatalogo',
             'soloConvenio'
         ));
     }
@@ -363,6 +372,25 @@ class SaleController extends Controller
      */
     public function processCheckout(Request $request)
     {
+        $documento = $request->validate([
+            'tipo_documento' => ['sometimes', 'required', 'in:BOLETA,FACTURA'],
+            'receptor' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'array:rut,razon_social,giro,direccion,comuna'],
+            'receptor.rut' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'regex:/^[\d.]{1,10}-[\dKk]$/'],
+            'receptor.razon_social' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:100'],
+            'receptor.giro' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:100'],
+            'receptor.direccion' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:120'],
+            'receptor.comuna' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:60'],
+        ]);
+
+        $receptorFactura = $documento['receptor'] ?? null;
+        if ($receptorFactura) {
+            [$numero, $dv] = explode('-', str_replace('.', '', strtoupper($receptorFactura['rut'])));
+            if ((int) $numero < 1 || strlen($numero) > 8 || RutValidator::calculateDv((int) $numero) !== $dv) {
+                throw ValidationException::withMessages(['receptor.rut' => 'El RUT del receptor es inválido.']);
+            }
+            $receptorFactura['rut'] = RutValidator::format($receptorFactura['rut']);
+        }
+
         try {
             $items = $request->input('items');
             if (! is_array($items) || empty($items)) {
@@ -397,7 +425,8 @@ class SaleController extends Controller
                 $items,
                 $request->user(),
                 $idConvenio ? (int) $idConvenio : null,
-                $autorizacionIsp
+                $autorizacionIsp,
+                $receptorFactura
             );
 
             session()->forget(['pos_cart', 'pos_convenio_id']);
@@ -407,11 +436,12 @@ class SaleController extends Controller
                     'status' => 'ok',
                     'message' => 'Boleta emitida exitosamente.',
                     'venta' => $venta,
+                    'comprobante_url' => route('comprobantes.show', $venta),
                 ], 200);
             }
 
             return redirect()->route('pos.index')
-                ->with('success', "Boleta Electrónica #{$venta->id_venta} emitida con éxito por $" . number_format($venta->total, 0, ',', '.') . ".")
+                ->with('success', "{$venta->nombre_documento} {$venta->folio_documento} emitida por $" . number_format($venta->total, 0, ',', '.') . ".")
                 ->with('boleta_emitida', $venta);
         } catch (RuntimeException $e) {
             $status = in_array($e->getCode(), [401, 403, 409, 422], true) ? $e->getCode() : 422;

@@ -82,6 +82,14 @@ class HealthAgreement extends Model
             return 0.0;
         }
 
+        $esMedicamento = $medicamento instanceof Medication
+            ? $medicamento->es_medicamento
+            : Medication::whereKey($medicamento)->value('es_medicamento');
+
+        if ($esMedicamento === false) {
+            return 0.0;
+        }
+
         if ($this->aplica_todo_catalogo) {
             return (float) $this->porcentaje_descuento;
         }

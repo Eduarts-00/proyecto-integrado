@@ -8,11 +8,9 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * ============================================================================
- * MIDDLEWARE DE SEGURIDAD HTTP: SanitizeAndSecureMiddleware
+ * MIDDLEWARE DE SANEAMIENTO DE ENTRADAS
  * ============================================================================
- * Se ejecuta en cada petición web para cumplir dos objetivos de seguridad OWASP:
- * 1. Entrada: Limpiar etiquetas HTML/JS maliciosas (strip_tags) previniendo ataques XSS.
- * 2. Salida: Inyectar cabeceras de blindaje HTTP (nosniff, SAMEORIGIN, Referrer-Policy).
+ * Limpia etiquetas HTML y conserva las credenciales y tokens tal como se recibieron.
  */
 class SanitizeAndSecureMiddleware
 {
@@ -43,17 +41,7 @@ class SanitizeAndSecureMiddleware
         $sanitized = $this->sanitizeArray($request->all());
         $request->merge($sanitized);
 
-        // 2. Continúa hacia el controlador y obtiene la respuesta generada
-        $response = $next($request);
-
-        // 3. Agrega cabeceras de seguridad recomendadas por OWASP contra secuestro de clics e interpretación errónea de tipos MIME
-        $response->headers->set('X-Content-Type-Options', 'nosniff');
-        $response->headers->set('X-Frame-Options', 'SAMEORIGIN');
-        $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
-        $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-        $response->headers->set('X-Permitted-Cross-Domain-Policies', 'none');
-
-        return $response;
+        return $next($request);
     }
 
     /**

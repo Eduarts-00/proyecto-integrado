@@ -73,6 +73,14 @@ if exist "C:\xampp\mysql\bin\mysql.exe" (
         echo [*] Inicializando tablas y catalogo farmaceutico en MySQL ^(farmanet_pro^)...
         "%PHP_BIN%" artisan migrate:fresh --seed --force
         echo [OK] Base de datos farmanet_pro lista con catalogo y usuarios.
+    ) else (
+        echo [*] Aplicando las migraciones pendientes de FarmaNet Pro...
+        "%PHP_BIN%" artisan migrate --force
+        if errorlevel 1 (
+            echo [ERROR] No se pudieron aplicar las migraciones.
+            pause
+            exit /b 1
+        )
     )
 )
 

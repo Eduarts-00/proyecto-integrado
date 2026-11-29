@@ -26,6 +26,8 @@ class SaleDetail extends Model
         'id_venta',
         'id_lote',
         'id_medicamento',
+        'nombre_producto',
+        'codigo_producto',
         'cantidad',
         'precio_unitario',
         'subtotal_linea',

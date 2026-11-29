@@ -273,10 +273,11 @@ class InventoryService
         }
 
         return DB::transaction(function () use ($data, $precio) {
-            $esRestringido = ($data['condicion_receta'] ?? '') === 'receta_retenida';
+            $esMedicamento = (bool) ($data['es_medicamento'] ?? true);
+            $esRestringido = $esMedicamento && ($data['condicion_receta'] ?? '') === 'receta_retenida';
             $categoria = ! empty($data['categoria'])
                 ? trim((string) $data['categoria'])
-                : ($esRestringido ? 'Controlado (Receta Retenida ISP)' : 'Venta Directa');
+                : ($esMedicamento ? ($esRestringido ? 'Controlado (Receta Retenida ISP)' : 'Venta Directa') : 'Cuidado personal');
 
             $stockMinimo = isset($data['stock_minimo']) ? min(500, max(1, (int) $data['stock_minimo'])) : 25;
 
@@ -286,6 +287,7 @@ class InventoryService
                 'principio_activo' => trim((string) $data['principio_activo']),
                 'laboratorio' => trim((string) $data['laboratorio']),
                 'categoria' => $categoria,
+                'es_medicamento' => $esMedicamento,
                 'precio_unitario' => round($precio, 2),
                 'requiere_receta' => $esRestringido,
                 'tipo_controlado' => $esRestringido,
@@ -324,7 +326,7 @@ class InventoryService
 
         return DB::transaction(function () use ($idMedicamento, $data, $precio) {
             $medicamento = Medication::lockForUpdate()->findOrFail($idMedicamento);
-            $esRestringido = ($data['condicion_receta'] ?? '') === 'receta_retenida';
+            $esRestringido = $medicamento->es_medicamento && ($data['condicion_receta'] ?? '') === 'receta_retenida';
 
             $stockMinimo = isset($data['stock_minimo']) && $data['stock_minimo'] !== ''
                 ? min(500, max(1, (int) $data['stock_minimo']))
@@ -353,6 +355,9 @@ class InventoryService
     {
         return DB::transaction(function () use ($idMedicamento) {
             $medicamento = Medication::lockForUpdate()->findOrFail($idMedicamento);
+            if (! $medicamento->es_medicamento) {
+                throw new RuntimeException('La condición de receta solo aplica a medicamentos.', 422);
+            }
             $nuevoEstadoControlado = ! ($medicamento->requiere_receta || $medicamento->tipo_controlado);
 
             $medicamento->update([

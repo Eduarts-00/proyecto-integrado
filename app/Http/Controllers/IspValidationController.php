@@ -93,7 +93,7 @@ class IspValidationController extends Controller
                 return response()->json(['error' => $msg], 422);
             }
 
-            return back()->withInput()->with('error', $msg);
+            return back()->withInput($request->except('pin_qf'))->with('error', $msg);
         }
 
         if (! $user->pin_qf || ! Hash::check($data['pin_qf'], $user->pin_qf)) {

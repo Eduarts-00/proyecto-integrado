@@ -31,8 +31,12 @@ class Sale extends Model
         'iva',
         'total',
         'estado',
+        'tipo_documento',
+        'receptor_documento',
         'activo',
     ];
+
+    protected $hidden = ['receptor_documento'];
 
     protected function casts(): array
     {
@@ -43,6 +47,7 @@ class Sale extends Model
             'iva' => 'float',
             'total' => 'float',
             'activo' => 'boolean',
+            'receptor_documento' => 'encrypted:array',
         ];
     }
 
@@ -65,5 +70,15 @@ class Sale extends Model
     public function getFechaAttribute()
     {
         return $this->fecha_venta;
+    }
+
+    public function getFolioDocumentoAttribute(): string
+    {
+        return 'FNP-' . str_pad((string) $this->getKey(), 6, '0', STR_PAD_LEFT);
+    }
+
+    public function getNombreDocumentoAttribute(): string
+    {
+        return $this->tipo_documento === 'FACTURA' ? 'Factura interna' : 'Boleta interna';
     }
 }

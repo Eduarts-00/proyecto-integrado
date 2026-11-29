@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureRole;
 use App\Http\Middleware\SanitizeAndSecureMiddleware;
+use App\Http\Middleware\SecureHttp;
 use App\Services\AuditLogService;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
@@ -28,6 +29,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
+        $middleware->append(SecureHttp::class);
+        $middleware->trustProxies(
+            headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO,
+        );
         $middleware->web(append: [
             SanitizeAndSecureMiddleware::class,
         ]);
@@ -37,6 +42,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        $exceptions->dontFlash(['pin_qf', 'pin_acceso', 'pins_acceso', 'autorizacion_isp']);
         // Blindaje de Base de Datos: Jamás exponer consultas SQL, SQLSTATE ni estructura de tablas al Frontend
         $exceptions->render(function (QueryException|\PDOException $e, Request $request) {
             Log::error('Excepción de base de datos interceptada por capa de seguridad', [
@@ -63,7 +69,8 @@ return Application::configure(basePath: dirname(__DIR__))
                 ], 422);
             }
 
-            return back()->withInput()->with('error', $mensajeSeguro);
+            return back()->withInput($request->except(['password', 'password_confirmation', 'current_password', 'pin_qf', 'pin_acceso', 'pins_acceso', 'autorizacion_isp']))
+                ->with('error', $mensajeSeguro);
         });
 
         $exceptions->render(function (NotFoundHttpException|MethodNotAllowedHttpException $e, Request $request) {

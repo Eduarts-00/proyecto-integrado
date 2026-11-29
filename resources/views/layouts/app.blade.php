@@ -139,6 +139,10 @@
                            class="flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition {{ request()->routeIs('pos.*') ? 'bg-[#1E40AF] text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
                             <span class="flex items-center gap-2.5">🛒 Punto de Venta</span>
                         </a>
+                        <a href="{{ route('comprobantes.index') }}"
+                           class="flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition {{ request()->routeIs('comprobantes.*') ? 'bg-[#1E40AF] text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                            <span>🧾 Boletas y facturas</span>
+                        </a>
                     @endif
 
                     @if(in_array($role, ['quimico_farmaceutico', 'administrador'], true))
