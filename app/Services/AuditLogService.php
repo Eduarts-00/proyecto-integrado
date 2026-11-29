@@ -5,8 +5,20 @@ namespace App\Services;
 use App\Models\User;
 use Illuminate\Support\Facades\Storage;
 
+/**
+ * ============================================================================
+ * SERVICIO DE AUDITORÍA FORENSE: AuditLogService (Persistencia Documental NoSQL)
+ * ============================================================================
+ * Gestiona la bitácora inmutable de eventos del sistema (inicios de sesión,
+ * cambios de turno por PIN, modificaciones de inventario/usuarios y firmas ISP).
+ * Implementa encadenamiento criptográfico SHA-256 (Hash Chaining) donde cada
+ * registro incluye el hash del bloque anterior ('previous_hash').
+ */
 class AuditLogService
 {
+    /* ------------------------------------------------------------------------
+     * BLOQUE 1: Configuración del Archivo Documental JSON (Producción vs Testing)
+     * ------------------------------------------------------------------------ */
     private const COLLECTION_PATH = 'mongodb_audit_logs.json';
     private const TESTING_COLLECTION_PATH = 'mongodb_audit_logs_testing.json';
 
@@ -17,9 +29,10 @@ class AuditLogService
             : self::COLLECTION_PATH;
     }
 
-    /**
-     * Registra un documento inmutable de auditoría forense para autorización ISP (Capítulo 6.4).
-     */
+    /* ------------------------------------------------------------------------
+     * BLOQUE 2: Registro Inmutable de Autorización de Receta Retenida ISP
+     * Sella criptográficamente con SHA-256 la firma del Químico Farmacéutico.
+     * ------------------------------------------------------------------------ */
     public function recordIspAuthorization(
         User $qfUser,
         array $datosDispensacion,
@@ -31,15 +44,25 @@ class AuditLogService
         $ip = $ipOrigen ?? request()?->ip() ?? '192.168.10.15';
         $ua = $userAgent ?? request()?->userAgent() ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) FarmaNetPOS/2.4.1';
 
-        $payloadToSign = json_encode([
+        $existing = $this->readRawDocuments();
+        $previousHash = $this->getLastHash($existing);
+
+        $dispensacionNormalizada = [
+            'folio_receta' => $datosDispensacion['folio_receta'] ?? '',
+            'rut_paciente' => $datosDispensacion['rut_paciente'] ?? '',
+            'rut_medico' => $datosDispensacion['rut_medico'] ?? '',
+            'medicamento' => $datosDispensacion['medicamento'] ?? '',
+            'lote_codigo' => $datosDispensacion['lote_codigo'] ?? '',
+        ];
+
+        $hashBloque = $this->computeBlockHash([
             'evento' => 'AUTORIZACION_RECETA_ISP',
             'marca_tiempo' => $timestamp,
-            'rut_qf' => $qfUser->rut,
-            'datos_dispensacion' => $datosDispensacion,
+            'rut_actor' => $qfUser->rut,
+            'datos_dispensacion' => $dispensacionNormalizada,
             'ip_origen' => $ip,
+            'previous_hash' => $previousHash,
         ]);
-
-        $hashBloque = hash('sha256', $payloadToSign);
 
         $document = [
             '_id' => bin2hex(random_bytes(12)),
@@ -50,41 +73,41 @@ class AuditLogService
                 'rut' => $qfUser->rut,
                 'nombre' => $qfUser->nombre_completo,
             ],
-            'datos_dispensacion' => [
-                'folio_receta' => $datosDispensacion['folio_receta'] ?? '',
-                'rut_paciente' => $datosDispensacion['rut_paciente'] ?? '',
-                'rut_medico' => $datosDispensacion['rut_medico'] ?? '',
-                'medicamento' => $datosDispensacion['medicamento'] ?? '',
-                'lote_codigo' => $datosDispensacion['lote_codigo'] ?? '',
-            ],
+            'datos_dispensacion' => $dispensacionNormalizada,
             'contexto_red' => [
                 'ip_origen' => $ip,
                 'user_agent' => $ua,
                 'terminal_id' => $terminalId,
             ],
+            'previous_hash' => $previousHash,
             'hash_bloque' => $hashBloque,
         ];
 
-        $this->appendDocument($document);
+        $this->appendDocument($document, $existing);
 
         return $document;
     }
 
-    /**
-     * Registra eventos de seguridad (RBAC 403, logins fallidos, cambios de privilegios, etc.).
-     */
+    /* ------------------------------------------------------------------------
+     * BLOQUE 3: Registro General de Eventos de Seguridad, Sesiones y Modificaciones
+     * Guarda quién ejecutó la acción, cuándo, desde qué IP y calcula el hash encadenado.
+     * ------------------------------------------------------------------------ */
     public function recordSecurityEvent(string $evento, array $detalles = [], ?User $user = null): array
     {
         $timestamp = now()->timezone(config('app.timezone', 'America/Santiago'))->toIso8601String();
         $ip = request()?->ip() ?? '192.168.10.15';
         $ua = request()?->userAgent() ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) FarmaNetPOS/2.4.1';
 
-        $payloadToSign = json_encode([
+        $existing = $this->readRawDocuments();
+        $previousHash = $this->getLastHash($existing);
+
+        $hashBloque = $this->computeBlockHash([
             'evento' => $evento,
             'marca_tiempo' => $timestamp,
-            'usuario' => $user?->rut ?? 'ANONIMO',
-            'detalles' => $detalles,
+            'rut_actor' => $user?->rut ?? 'N/A',
+            'datos_dispensacion' => $detalles,
             'ip_origen' => $ip,
+            'previous_hash' => $previousHash,
         ]);
 
         $document = [
@@ -102,15 +125,411 @@ class AuditLogService
                 'user_agent' => $ua,
                 'terminal_id' => 'POS-BOX-01',
             ],
-            'hash_bloque' => hash('sha256', $payloadToSign),
+            'previous_hash' => $previousHash,
+            'hash_bloque' => $hashBloque,
         ];
 
-        $this->appendDocument($document);
+        $this->appendDocument($document, $existing);
 
         return $document;
     }
 
+    /* ------------------------------------------------------------------------
+     * BLOQUE 4: Verificación Criptográfica SHA-256 de la Cadena de Bloques
+     * Recorre todos los registros desde el bloque GENESIS comprobando que ningún
+     * dato haya sido alterado o eliminado manualmente fuera del sistema.
+     * ------------------------------------------------------------------------ */
+    public function verifyChainIntegrity(): bool
+    {
+        return $this->getIntegrityReport()['is_valid'];
+    }
+
+    /**
+     * Analiza bloque por bloque la bitácora para detectar exactamente qué registro fue alterado
+     * o si se eliminó algún evento de la secuencia.
+     *
+     * @return array{
+     *     is_valid: bool,
+     *     compromised_ids: array<int, string>,
+     *     compromised_count: int,
+     *     first_failure_detail: ?string
+     * }
+     */
+    public function getIntegrityReport(): array
+    {
+        $documents = $this->readRawDocuments();
+        $expectedPrev = 'GENESIS';
+        $compromisedIds = [];
+        $firstFailureDetail = null;
+
+        foreach ($documents as $idx => $doc) {
+            if (! is_array($doc)) {
+                $compromisedIds[] = 'unknown_' . $idx;
+                $firstFailureDetail ??= 'Formato de registro corrupto en la posición #' . ($idx + 1);
+                continue;
+            }
+
+            $docId = (string) ($doc['_id'] ?? ('idx_' . $idx));
+            $chainBroken = ($doc['previous_hash'] ?? null) !== $expectedPrev;
+
+            $recalculated = $this->computeBlockHash([
+                'evento' => $doc['evento'] ?? '',
+                'marca_tiempo' => $doc['marca_tiempo'] ?? '',
+                'rut_actor' => $doc['usuario_qf']['rut'] ?? 'N/A',
+                'datos_dispensacion' => $doc['datos_dispensacion'] ?? [],
+                'ip_origen' => $doc['contexto_red']['ip_origen'] ?? '',
+                'previous_hash' => $doc['previous_hash'] ?? '',
+            ]);
+
+            $hashMismatch = ! hash_equals($recalculated, (string) ($doc['hash_bloque'] ?? ''));
+
+            if ($chainBroken || $hashMismatch) {
+                $compromisedIds[] = $docId;
+                if ($firstFailureDetail === null) {
+                    $eventoStr = $this->getEventTitle((string) ($doc['evento'] ?? 'EVENTO'));
+                    $usuarioStr = (string) ($doc['usuario_qf']['nombre'] ?? 'Desconocido');
+                    $motivo = $hashMismatch
+                        ? 'los datos del registro fueron modificados manualmente'
+                        : 'se eliminó o alteró un registro previo de la secuencia';
+                    $firstFailureDetail = "Registro '{$eventoStr}' ({$usuarioStr}): {$motivo}.";
+                }
+            }
+
+            $expectedPrev = (string) ($doc['hash_bloque'] ?? '');
+        }
+
+        return [
+            'is_valid' => empty($compromisedIds),
+            'compromised_ids' => $compromisedIds,
+            'compromised_count' => count($compromisedIds),
+            'first_failure_detail' => $firstFailureDetail,
+        ];
+    }
+
+    /* ------------------------------------------------------------------------
+     * BLOQUE 5: Consulta, Filtrado Multicriterio y Clasificación de Logs
+     * Permite filtrar por ámbito (sesiones, modificaciones, seguridad), usuario y fechas.
+     * ------------------------------------------------------------------------ */
     public function getLogs(): array
+    {
+        return array_reverse($this->readRawDocuments());
+    }
+
+    /**
+     * Filtra los registros de auditoría según categoría (sesiones, modificaciones, seguridad),
+     * funcionario (RUN o nombre), búsqueda libre y rango de fechas.
+     *
+     * @param  array{categoria?: string, usuario?: string, q?: string, fecha_desde?: string, fecha_hasta?: string}  $filters
+     */
+    public function getFilteredLogs(array $filters = []): array
+    {
+        $logs = $this->getLogs();
+
+        $categoria = strtolower(trim((string) ($filters['categoria'] ?? 'todos')));
+        $usuario = trim((string) ($filters['usuario'] ?? ''));
+        $search = mb_strtolower(trim((string) ($filters['q'] ?? '')));
+        $fechaDesde = trim((string) ($filters['fecha_desde'] ?? ''));
+        $fechaHasta = trim((string) ($filters['fecha_hasta'] ?? ''));
+
+        $tz = config('app.timezone', 'America/Santiago');
+
+        return array_values(array_filter($logs, function (array $doc) use ($categoria, $usuario, $search, $fechaDesde, $fechaHasta, $tz) {
+            $evento = (string) ($doc['evento'] ?? '');
+
+            if ($categoria !== '' && $categoria !== 'todos' && ! $this->matchesCategory($evento, $categoria)) {
+                return false;
+            }
+
+            if ($usuario !== '') {
+                $rutDoc = (string) ($doc['usuario_qf']['rut'] ?? '');
+                $idDoc = (string) ($doc['usuario_qf']['id_usuario'] ?? '');
+                $nombreDoc = (string) ($doc['usuario_qf']['nombre'] ?? '');
+
+                if (
+                    strcasecmp($rutDoc, $usuario) !== 0
+                    && $idDoc !== $usuario
+                    && mb_stripos($nombreDoc, $usuario) === false
+                ) {
+                    return false;
+                }
+            }
+
+            if ($fechaDesde !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaDesde)) {
+                $docDate = isset($doc['marca_tiempo'])
+                    ? \Carbon\Carbon::parse($doc['marca_tiempo'])->timezone($tz)->toDateString()
+                    : '';
+                if ($docDate === '' || $docDate < $fechaDesde) {
+                    return false;
+                }
+            }
+
+            if ($fechaHasta !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaHasta)) {
+                $docDate = isset($doc['marca_tiempo'])
+                    ? \Carbon\Carbon::parse($doc['marca_tiempo'])->timezone($tz)->toDateString()
+                    : '';
+                if ($docDate === '' || $docDate > $fechaHasta) {
+                    return false;
+                }
+            }
+
+            if ($search !== '') {
+                $haystack = mb_strtolower(implode(' ', [
+                    $evento,
+                    str_replace('_', ' ', $evento),
+                    $doc['usuario_qf']['nombre'] ?? '',
+                    $doc['usuario_qf']['rut'] ?? '',
+                    $this->formatEventDetails($doc),
+                    $doc['contexto_red']['ip_origen'] ?? '',
+                ]));
+
+                if (mb_strpos($haystack, $search) === false) {
+                    return false;
+                }
+            }
+
+            return true;
+        }));
+    }
+
+    /**
+     * Determina si un código de evento pertenece a la categoría solicitada.
+     */
+    public function matchesCategory(string $evento, string $categoria): bool
+    {
+        $eventoUpper = strtoupper($evento);
+
+        $eventosSesion = [
+            'LOGIN_EXITOSO',
+            'LOGIN_FALLIDO',
+            'CAMBIO_SESION_TURNO_PIN',
+            'CAMBIO_SESION_PIN_INVALIDO',
+            'CIERRE_SESION',
+        ];
+
+        $eventosSeguridad = [
+            'LOGIN_FALLIDO',
+            'CAMBIO_SESION_PIN_INVALIDO',
+            'MFA_PIN_QF_FALLIDO',
+            'FIRMA_QF_PIN_INVALIDO',
+            'ACCESO_NO_AUTORIZADO_RBAC_403',
+            'CAMBIO_CONTRASENA_FALLIDO',
+        ];
+
+        return match (strtolower($categoria)) {
+            'sesiones' => in_array($eventoUpper, $eventosSesion, true),
+            'seguridad' => in_array($eventoUpper, $eventosSeguridad, true),
+            'modificaciones' => ! in_array($eventoUpper, $eventosSesion, true) && ! in_array($eventoUpper, $eventosSeguridad, true),
+            default => true,
+        };
+    }
+
+    /**
+     * Retorna la etiqueta legible de la categoría del evento para vistas y reportes exportables.
+     */
+    public function getCategoryLabel(string $evento): string
+    {
+        $eventoUpper = strtoupper($evento);
+
+        if (in_array($eventoUpper, ['LOGIN_EXITOSO', 'CAMBIO_SESION_TURNO_PIN', 'CIERRE_SESION'], true)) {
+            return 'Sesión y Acceso';
+        }
+
+        if (in_array($eventoUpper, [
+            'LOGIN_FALLIDO',
+            'CAMBIO_SESION_PIN_INVALIDO',
+            'MFA_PIN_QF_FALLIDO',
+            'FIRMA_QF_PIN_INVALIDO',
+            'ACCESO_NO_AUTORIZADO_RBAC_403',
+            'CAMBIO_CONTRASENA_FALLIDO',
+        ], true)) {
+            return 'Seguridad';
+        }
+
+        return 'Modificación';
+    }
+
+    /**
+     * Traduce el código técnico del evento a una descripción formal de farmacia privada.
+     */
+    public function getEventTitle(string $evento): string
+    {
+        $eventoUpper = strtoupper($evento);
+
+        return match ($eventoUpper) {
+            'LOGIN_EXITOSO' => 'Inicio de sesión en terminal',
+            'LOGIN_FALLIDO' => 'Intento fallido de inicio de sesión',
+            'CAMBIO_SESION_TURNO_PIN' => 'Cambio de operador con PIN',
+            'CAMBIO_SESION_PIN_INVALIDO' => 'PIN inválido en cambio de operador',
+            'CIERRE_SESION' => 'Cierre de sesión',
+            'CAMBIO_CONTRASENA_PERFIL' => 'Cambio de contraseña personal',
+            'CAMBIO_CONTRASENA_FALLIDO' => 'Intento fallido de cambio de contraseña',
+            'ACTUALIZACION_PERFIL_PROPIO' => 'Actualización de credenciales personales',
+            'AUTORIZACION_RECETA_ISP' => 'Autorización de receta retenida ISP',
+            'RECHAZO_RECETA_ISP' => 'Rechazo sanitario de receta retenida',
+            'FIRMA_QF_PIN_INVALIDO' => 'PIN Q.F. inválido en firma sanitaria',
+            'MFA_PIN_QF_FALLIDO' => 'Validación PIN Q.F. rechazada',
+            'INGRESO_REMESA_LOTE' => 'Recepción e ingreso de lote a stock',
+            'TRASPASO_BODEGA_A_VITRINA' => 'Traspaso FEFO de Bodega a Vitrina',
+            'RETIRO_VITRINA_A_BODEGA' => 'Retiro de stock de Vitrina a Bodega',
+            'BAJA_SANITARIA_POR_CADUCIDAD' => 'Baja sanitaria de lote (D.S. 466)',
+            'HABILITACION_LOTE_INVENTARIO' => 'Rehabilitación sanitaria de lote',
+            'ADQUISICION_NUEVO_MEDICAMENTO' => 'Alta de medicamento en catálogo',
+            'ACTUALIZACION_MEDICAMENTO_CATALOGO' => 'Modificación de ficha de medicamento',
+            'CAMBIO_RESTRICCION_RECETA_ISP' => 'Cambio de condición de receta ISP',
+            'CREACION_CONVENIO_SALUD' => 'Alta de convenio de salud',
+            'ACTUALIZACION_CONVENIO_SALUD' => 'Modificación de convenio de salud',
+            'HABILITACION_CONVENIO_SALUD' => 'Habilitación de convenio de salud',
+            'DESHABILITACION_CONVENIO_SALUD' => 'Suspensión de convenio de salud',
+            'CREACION_USUARIO_RBAC' => 'Registro de nuevo funcionario',
+            'ACTUALIZACION_DATOS_PERSONAL' => 'Modificación de ficha de funcionario',
+            'MODIFICACION_PRIVILEGIOS_RBAC' => 'Cambio de cargo / rol asignado',
+            'REACTIVACION_PERSONAL_FARMACIA' => 'Habilitación de cuenta de personal',
+            'BAJA_PERSONAL_FARMACIA' => 'Baja de cuenta de personal',
+            'CONFIGURACION_ACCESO_RAPIDO_TERMINAL' => 'Asignación en panel de cambio rápido',
+            'ACTUALIZACION_PANEL_CAMBIO_USUARIO' => 'Actualización de nómina y PINs de turno',
+            'ACCESO_NO_AUTORIZADO_RBAC_403' => 'Acceso denegado por política RBAC',
+            default => ucfirst(strtolower(str_replace('_', ' ', $eventoUpper))),
+        };
+    }
+
+    /**
+     * Formatea los detalles del documento de auditoría en texto claro para tablas, Excel, CSV y PDF.
+     */
+    public function formatEventDetails(array $doc): string
+    {
+        $detalles = $doc['datos_dispensacion'] ?? [];
+        if (! is_array($detalles) || empty($detalles)) {
+            return 'Registro estándar del sistema';
+        }
+
+        $evento = strtoupper((string) ($doc['evento'] ?? ''));
+
+        if ($evento === 'AUTORIZACION_RECETA_ISP') {
+            $partes = [];
+            if (! empty($detalles['folio_receta'])) {
+                $partes[] = 'Folio: ' . $detalles['folio_receta'];
+            }
+            if (! empty($detalles['medicamento'])) {
+                $partes[] = 'Med: ' . $detalles['medicamento'];
+            }
+            if (! empty($detalles['lote_codigo'])) {
+                $partes[] = 'Lote: ' . $detalles['lote_codigo'];
+            }
+            if (! empty($detalles['rut_paciente'])) {
+                $partes[] = 'Paciente: ' . $detalles['rut_paciente'];
+            }
+
+            return implode(' | ', $partes);
+        }
+
+        $etiquetas = [
+            'rol' => 'Rol',
+            'usuario' => 'Usuario',
+            'rut' => 'RUN',
+            'rut_intentado' => 'RUN intentado',
+            'usuario_destino' => 'Usuario destino',
+            'rut_destino' => 'RUN destino',
+            'rol_destino' => 'Rol destino',
+            'usuario_afectado' => 'RUN afectado',
+            'nuevo_usuario_rut' => 'Nuevo RUN',
+            'nombre' => 'Nombre',
+            'email' => 'Correo',
+            'rol_anterior' => 'Rol anterior',
+            'rol_nuevo' => 'Rol nuevo',
+            'nuevo_estado' => 'Estado',
+            'activo' => 'Activo',
+            'acceso_rapido' => 'Acceso rápido',
+            'designado_en_acceso_rapido' => 'Acceso rápido',
+            'total_designados' => 'Total designados',
+            'nombre_convenio' => 'Convenio',
+            'porcentaje_descuento' => '% Descuento',
+            'nombre_comercial' => 'Medicamento',
+            'medicamento' => 'Medicamento',
+            'lote_codigo' => 'Lote',
+            'ubicacion' => 'Ubicación',
+            'ubicacion_origen' => 'Ubicación',
+            'cantidad' => 'Cantidad',
+            'cantidad_inicial' => 'Cant. inicial',
+            'cantidad_retirada' => 'Cant. retirada',
+            'cantidad_traspasada' => 'Cant. traspasada',
+            'motivo' => 'Motivo',
+            'motivo_baja' => 'Motivo baja',
+            'folio_receta' => 'Folio receta',
+            'detalle' => 'Detalle',
+            'cambio_password' => 'Cambio contraseña',
+            'ruta' => 'Ruta',
+            'roles_requeridos' => 'Roles req.',
+        ];
+
+        $partes = [];
+        foreach ($detalles as $key => $val) {
+            if (is_array($val)) {
+                $valStr = implode(', ', array_map('strval', $val));
+            } elseif (is_bool($val)) {
+                $valStr = $val ? 'Sí' : 'No';
+            } elseif ($val === null || $val === '') {
+                continue;
+            } else {
+                $valStr = (string) $val;
+            }
+
+            $label = $etiquetas[$key] ?? ucfirst(str_replace('_', ' ', (string) $key));
+            $partes[] = "{$label}: {$valStr}";
+        }
+
+        return ! empty($partes) ? implode(' | ', $partes) : 'Operación registrada';
+    }
+
+    public function clearLogs(): void
+    {
+        Storage::disk('local')->put($this->getCollectionPath(), json_encode([], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * Recalcula y normaliza los sellos SHA-256 (previous_hash y hash_bloque) de toda la bitácora actual.
+     * Útil para migrar registros antiguos sin previous_hash o para recertificar la bitácora tras una auditoría.
+     */
+    public function resealChain(?User $adminUser = null): int
+    {
+        $documents = $this->readRawDocuments();
+        $expectedPrev = 'GENESIS';
+        $normalized = [];
+
+        foreach ($documents as $doc) {
+            if (! is_array($doc)) {
+                continue;
+            }
+
+            $doc['previous_hash'] = $expectedPrev;
+            $doc['hash_bloque'] = $this->computeBlockHash([
+                'evento' => $doc['evento'] ?? '',
+                'marca_tiempo' => $doc['marca_tiempo'] ?? '',
+                'rut_actor' => $doc['usuario_qf']['rut'] ?? 'N/A',
+                'datos_dispensacion' => $doc['datos_dispensacion'] ?? [],
+                'ip_origen' => $doc['contexto_red']['ip_origen'] ?? '',
+                'previous_hash' => $expectedPrev,
+            ]);
+
+            $expectedPrev = $doc['hash_bloque'];
+            $normalized[] = $doc;
+        }
+
+        Storage::disk('local')->put(
+            $this->getCollectionPath(),
+            json_encode($normalized, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
+        );
+
+        if ($adminUser) {
+            $this->recordSecurityEvent('RECERTIFICACION_BITACORA_AUDITORIA', [
+                'registros_normalizados' => count($normalized),
+                'detalle' => 'Cadena criptográfica SHA-256 verificada y resellada por Administración',
+            ], $adminUser);
+        }
+
+        return count($normalized);
+    }
+
+    private function readRawDocuments(): array
     {
         $path = $this->getCollectionPath();
         if (! Storage::disk('local')->exists($path)) {
@@ -120,30 +539,36 @@ class AuditLogService
         $raw = Storage::disk('local')->get($path);
         $decoded = json_decode($raw, true);
 
-        return is_array($decoded) ? array_reverse($decoded) : [];
+        return is_array($decoded) ? $decoded : [];
     }
 
-    public function clearLogs(): void
+    private function getLastHash(array $documents): string
     {
-        Storage::disk('local')->put($this->getCollectionPath(), json_encode([], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-    }
-
-    private function appendDocument(array $document): void
-    {
-        $path = $this->getCollectionPath();
-        $existing = [];
-        if (Storage::disk('local')->exists($path)) {
-            $raw = Storage::disk('local')->get($path);
-            $decoded = json_decode($raw, true);
-            if (is_array($decoded)) {
-                $existing = $decoded;
-            }
+        if (empty($documents)) {
+            return 'GENESIS';
         }
 
-        $existing[] = $document;
+        $last = end($documents);
+
+        return is_array($last) && ! empty($last['hash_bloque'])
+            ? (string) $last['hash_bloque']
+            : 'GENESIS';
+    }
+
+    private function computeBlockHash(array $payload): string
+    {
+        return hash('sha256', (string) json_encode($payload, JSON_UNESCAPED_UNICODE));
+    }
+
+    private function appendDocument(array $document, ?array $existing = null): void
+    {
+        $path = $this->getCollectionPath();
+        $docs = $existing ?? $this->readRawDocuments();
+        $docs[] = $document;
+
         Storage::disk('local')->put(
             $path,
-            json_encode($existing, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
+            json_encode($docs, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
         );
     }
 }

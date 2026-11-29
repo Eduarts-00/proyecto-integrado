@@ -7,10 +7,18 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * ============================================================================
+ * MODELO ELOQUENT: Sale (Tabla 'ventas')
+ * ============================================================================
+ * Representa la cabecera de una Boleta Electrónica emitida en el POS, almacenando
+ * el vendedor responsable, convenio aplicado, subtotal bruto, descuento, IVA (19%) y total.
+ */
 class Sale extends Model
 {
     use HasFactory;
 
+    // BLOQUE 1: Configuración de tabla y montos tributarios SII
     protected $table = 'ventas';
     protected $primaryKey = 'id_venta';
 
@@ -38,6 +46,7 @@ class Sale extends Model
         ];
     }
 
+    // BLOQUE 2: Relaciones con el Vendedor, el Convenio de Salud y las Líneas de Detalle
     public function usuario(): BelongsTo
     {
         return $this->belongsTo(User::class, 'id_usuario', 'id_usuario');

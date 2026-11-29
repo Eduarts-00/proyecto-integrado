@@ -12,6 +12,18 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use RuntimeException;
 
+/**
+ * ============================================================================
+ * SERVICIO TRANSACCIONAL DE VENTAS: SaleService (Motor POS, Copagos e ISP)
+ * ============================================================================
+ * Encapsula la lógica financiera y sanitaria del Punto de Venta:
+ * - BLOQUE 1: Cálculo de copagos por convenio general y liquidación por Vademécum
+ *   (desglosando monto neto afecto e IVA 19% según normativa SII).
+ * - BLOQUE 2: Verificación de disponibilidad de stock en Vitrina.
+ * - BLOQUE 3: Ejecución transaccional ACID de la venta (DB::transaction):
+ *   valida autorización Q.F. para medicamentos controlados, crea la boleta,
+ *   descuenta lotes por orden FEFO y sella el Libro Oficial ISP con SHA-256.
+ */
 class SaleService
 {
     public function __construct(
@@ -194,6 +206,10 @@ class SaleService
 
                     if (! $qfUserId || ! $pinQf || ! $rutPaciente || ! $rutMedico || ! $folioReceta) {
                         throw new RuntimeException('Requiere Autorización Q.F. con datos completos de receta retenida.', 403);
+                    }
+
+                    if (! RutValidator::validate($rutPaciente) || ! RutValidator::validate($rutMedico)) {
+                        throw new RuntimeException('El RUN del paciente o del médico prescriptor no es válido (Módulo 11).', 422);
                     }
 
                     $qfAutorizador = User::with('rol')->find($qfUserId);

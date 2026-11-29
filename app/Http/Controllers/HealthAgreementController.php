@@ -8,6 +8,17 @@ use App\Services\AuditLogService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
+/**
+ * ============================================================================
+ * CONTROLADOR DE CONVENIOS DE SALUD: HealthAgreementController
+ * ============================================================================
+ * Administra los convenios institucionales (Fonasa, GES/AUGE, Isapres) y sus
+ * petitorios/vademécums de medicamentos adheridos:
+ * - BLOQUE 1 (index): Consulta y filtrado de convenios por estado de vigencia y fechas.
+ * - BLOQUE 2 (store, update): Alta y edición de convenios sincronizando su tabla pivote
+ *   de medicamentos cubiertos ('convenio_medicamento') y registrando auditoría.
+ * - BLOQUE 3 (toggleStatus, destroy): Habilitación o suspensión de convenios.
+ */
 class HealthAgreementController extends Controller
 {
     public function __construct(private readonly AuditLogService $auditLogService) {}

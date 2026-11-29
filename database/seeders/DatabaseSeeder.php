@@ -411,7 +411,7 @@ class DatabaseSeeder extends Seeder
             'id_vendedor' => $vendedor->id_usuario,
             'cantidad' => 1,
             'folio_receta' => 'REC-2026-8842',
-            'rut_paciente' => '16.234.890-1',
+            'rut_paciente' => '16.234.890-6',
             'rut_medico' => '08.111.222-3',
             'estado' => 'PENDIENTE',
             'created_at' => now()->setTime(9, 38),
@@ -423,8 +423,8 @@ class DatabaseSeeder extends Seeder
             'id_vendedor' => $vendedor->id_usuario,
             'cantidad' => 1,
             'folio_receta' => 'REC-2026-8843',
-            'rut_paciente' => '19.876.543-4',
-            'rut_medico' => '07.654.321-K',
+            'rut_paciente' => '19.876.543-0',
+            'rut_medico' => '07.654.321-6',
             'estado' => 'PENDIENTE',
             'created_at' => now()->setTime(10, 2),
         ]);
@@ -506,6 +506,21 @@ class DatabaseSeeder extends Seeder
         // 7. Registro Inicial en la Persistencia Documental NoSQL (MongoDB / BSON Audit Log - Página 39)
         $auditService = app(AuditLogService::class);
         $auditService->clearLogs();
+        $auditService->recordSecurityEvent('LOGIN_EXITOSO', [
+            'rol' => $admin->role,
+            'detalle' => 'Inicio de sesión administrativo de turno',
+        ], $admin);
+        $auditService->recordSecurityEvent('CAMBIO_SESION_TURNO_PIN', [
+            'rol' => $vendedor->role,
+            'usuario' => $vendedor->nombre_completo,
+            'rut' => $vendedor->rut,
+        ], $vendedor);
+        $auditService->recordSecurityEvent('INGRESO_REMESA_LOTE', [
+            'lote_codigo' => 'LOT-2025-204',
+            'medicamento' => 'Paracetamol 500mg',
+            'ubicacion' => 'BODEGA',
+            'cantidad' => 500,
+        ], $bodeguero);
         $auditService->recordIspAuthorization(
             $qf,
             [

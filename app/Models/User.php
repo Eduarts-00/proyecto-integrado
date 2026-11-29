@@ -8,10 +8,21 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
+/**
+ * ============================================================================
+ * MODELO ELOQUENT: User (Tabla 'usuarios')
+ * ============================================================================
+ * Representa a cada funcionario de la farmacia (Vendedor, Químico Farmacéutico,
+ * Bodeguero o Administrador). Extiende Authenticatable para integrarse con el
+ * sistema de sesiones de Laravel y centraliza la matriz de permisos RBAC.
+ */
 class User extends Authenticatable
 {
     use HasFactory, Notifiable;
 
+    /* ------------------------------------------------------------------------
+     * BLOQUE 1: Configuración de Tabla, Clave Primaria y Atributos Asignables
+     * ------------------------------------------------------------------------ */
     protected $table = 'usuarios';
     protected $primaryKey = 'id_usuario';
 
@@ -27,6 +38,7 @@ class User extends Authenticatable
         'activo',
     ];
 
+    // Atributos sensibles ocultos automáticamente al serializar el modelo a JSON
     protected $hidden = [
         'password_hash',
         'pin_qf',
@@ -42,6 +54,10 @@ class User extends Authenticatable
         ];
     }
 
+    /* ------------------------------------------------------------------------
+     * BLOQUE 2: Adaptación de Autenticación Laravel
+     * Indica a Laravel que la columna de contraseña se llama 'password_hash'.
+     * ------------------------------------------------------------------------ */
     public function getAuthPassword(): string
     {
         return $this->password_hash;
@@ -52,6 +68,9 @@ class User extends Authenticatable
         return 'password_hash';
     }
 
+    /* ------------------------------------------------------------------------
+     * BLOQUE 3: Relaciones Eloquent (1 Rol -> N Usuarios; 1 Usuario -> N Ventas)
+     * ------------------------------------------------------------------------ */
     public function rol(): BelongsTo
     {
         return $this->belongsTo(Role::class, 'id_rol', 'id_rol');
@@ -62,6 +81,9 @@ class User extends Authenticatable
         return $this->hasMany(Sale::class, 'id_usuario', 'id_usuario');
     }
 
+    /* ------------------------------------------------------------------------
+     * BLOQUE 4: Accesores Computados ($user->role, $user->role_label, $user->name)
+     * ------------------------------------------------------------------------ */
     public function getRoleAttribute(): string
     {
         return $this->rol?->codigo_rol ?? 'vendedor';
@@ -83,9 +105,10 @@ class User extends Authenticatable
         return $this->nombre_completo;
     }
 
-    /**
-     * Verifica permisos RBAC bajo el principio de menor privilegio (Capítulo 7.1).
-     */
+    /* ------------------------------------------------------------------------
+     * BLOQUE 5: Matriz de Permisos RBAC (Principio de Mínimo Privilegio)
+     * Permite consultar en controladores y vistas: $user->hasPermission('...')
+     * ------------------------------------------------------------------------ */
     public function hasPermission(string $permission): bool
     {
         $role = $this->role;

@@ -8,6 +8,7 @@ use App\Models\IspLog;
 use App\Models\Medication;
 use App\Models\Sale;
 use App\Models\SaleDetail;
+use App\Services\AuditLogService;
 use App\Services\ExcelExportService;
 use App\Services\InventoryService;
 use Carbon\Carbon;
@@ -15,11 +16,23 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
+/**
+ * ============================================================================
+ * CONTROLADOR DE INTELIGENCIA DE NEGOCIO Y REPORTES: DashboardController
+ * ============================================================================
+ * Centraliza las métricas gerenciales y el Centro de Exportación Oficial:
+ * - BLOQUE 1 (index): Calcula KPIs financieros SII (Neto, IVA 19%, Total), ticket promedio,
+ *   valorización de inventario (Vitrina vs Bodega), riesgo FEFO, tendencia semanal y ranking Pareto.
+ * - BLOQUE 2 (resolveExportDateRange): Valida y normaliza los rangos de fechas de exportación.
+ * - BLOQUE 3 (exportPdf, exportExcel): Genera las Actas Oficiales en PDF y los libros
+ *   Microsoft Excel (.xlsx) para Ventas SII, Inventario FEFO, Libro ISP, Convenios y Bitácora de Logs.
+ */
 class DashboardController extends Controller
 {
     public function __construct(
         private readonly InventoryService $inventoryService,
-        private readonly ExcelExportService $excelExportService
+        private readonly ExcelExportService $excelExportService,
+        private readonly AuditLogService $auditLogService
     ) {}
 
     public function index(Request $request)
@@ -249,11 +262,17 @@ class DashboardController extends Controller
     public function exportPdf(Request $request)
     {
         $tipoReporte = (string) $request->query('tipo', 'integral');
-        if (! in_array($tipoReporte, ['integral', 'ventas', 'inventario', 'isp', 'convenios'], true)) {
+        if (! in_array($tipoReporte, ['integral', 'ventas', 'inventario', 'isp', 'convenios', 'auditoria'], true)) {
             $tipoReporte = 'integral';
         }
 
         [$fechaDesde, $fechaHasta, $periodoLabel] = $this->resolveExportDateRange($request);
+
+        $auditLogs = $this->auditLogService->getFilteredLogs([
+            'fecha_desde' => $fechaDesde ? $fechaDesde->toDateString() : '',
+            'fecha_hasta' => $fechaHasta ? $fechaHasta->toDateString() : '',
+        ]);
+        $auditService = $this->auditLogService;
 
         $ventasQuery = Sale::with(['usuario', 'convenio', 'detalles.medicamento', 'detalles.lote'])
             ->latest('fecha_venta');
@@ -303,7 +322,9 @@ class DashboardController extends Controller
             'lotesInventario',
             'alertasFefo',
             'registrosIsp',
-            'convenios'
+            'convenios',
+            'auditLogs',
+            'auditService'
         ));
     }
 
@@ -311,7 +332,7 @@ class DashboardController extends Controller
     {
         $request = $request ?? request();
         $tipoReporte = (string) $request->query('tipo', 'integral');
-        if (! in_array($tipoReporte, ['integral', 'ventas', 'inventario', 'isp', 'convenios'], true)) {
+        if (! in_array($tipoReporte, ['integral', 'ventas', 'inventario', 'isp', 'convenios', 'auditoria'], true)) {
             $tipoReporte = 'integral';
         }
 
@@ -633,12 +654,57 @@ class DashboardController extends Controller
             ],
         ];
 
+        // 5. Hoja: Bitácora de Auditoría (Inicios de Sesión y Modificaciones)
+        $auditLogs = $this->auditLogService->getFilteredLogs([
+            'fecha_desde' => $fechaDesde ? $fechaDesde->toDateString() : '',
+            'fecha_hasta' => $fechaHasta ? $fechaHasta->toDateString() : '',
+        ]);
+        $tz = config('app.timezone', 'America/Santiago');
+        $auditoriaRows = [];
+        foreach ($auditLogs as $doc) {
+            $eventoCode = (string) ($doc['evento'] ?? 'EVENTO');
+            $auditoriaRows[] = [
+                (string) ($doc['_id'] ?? '-'),
+                isset($doc['marca_tiempo']) ? Carbon::parse($doc['marca_tiempo'])->timezone($tz)->format('d-m-Y H:i:s') : '-',
+                $this->auditLogService->getCategoryLabel($eventoCode),
+                str_replace('_', ' ', $eventoCode),
+                (string) ($doc['usuario_qf']['nombre'] ?? 'Sistema'),
+                (string) ($doc['usuario_qf']['rut'] ?? 'N/A'),
+                $this->auditLogService->formatEventDetails($doc),
+                (string) ($doc['contexto_red']['terminal_id'] ?? 'POS-BOX-01'),
+                (string) ($doc['contexto_red']['ip_origen'] ?? '127.0.0.1'),
+                (string) ($doc['hash_bloque'] ?? '-'),
+            ];
+        }
+
+        $sheetAuditoria = [
+            'title' => '5. Bitácora Auditoría Logs',
+            'header_title' => 'FarmaNet Pro — Bitácora de Auditoría: Inicios de Sesión y Modificaciones del Sistema',
+            'subtitle' => $emisionStr,
+            'headers' => [
+                'ID Registro',
+                'Fecha y Hora',
+                'Categoría',
+                'Evento',
+                'Funcionario',
+                'RUN Funcionario',
+                'Detalle de Inicio de Sesión o Modificación',
+                'Terminal',
+                'Dirección IP',
+                'Sello SHA-256',
+            ],
+            'widths' => [24, 20, 24, 28, 26, 16, 52, 15, 16, 36],
+            'currency_cols' => [],
+            'rows' => $auditoriaRows,
+        ];
+
         $sheets = match ($tipoReporte) {
             'ventas' => [$sheetVentas],
             'inventario' => [$sheetInventario],
             'isp' => [$sheetIsp],
             'convenios' => [$sheetConvenios],
-            default => [$sheetVentas, $sheetInventario, $sheetIsp, $sheetConvenios],
+            'auditoria' => [$sheetAuditoria],
+            default => [$sheetVentas, $sheetInventario, $sheetIsp, $sheetConvenios, $sheetAuditoria],
         };
 
         $suffix = match ($tipoReporte) {
@@ -646,6 +712,7 @@ class DashboardController extends Controller
             'inventario' => 'Inventario_FEFO_',
             'isp' => 'Libro_Oficial_ISP_',
             'convenios' => 'Liquidacion_Convenios_',
+            'auditoria' => 'Bitacora_Auditoria_Logs_',
             default => 'Reporte_Integral_Farmacia_',
         };
 

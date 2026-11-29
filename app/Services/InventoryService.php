@@ -10,8 +10,15 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * Capa de Servicio de Dominio y Persistencia de Inventario.
- * Separa y aísla todas las lecturas/escrituras de Base de Datos respecto del Frontend y Controladores HTTP.
+ * ============================================================================
+ * SERVICIO DE DOMINIO LOGÍSTICO: InventoryService (Motor FEFO y Control de Stock)
+ * ============================================================================
+ * Aísla toda la lógica de inventario farmacéutico:
+ * - BLOQUE 1: Búsqueda y descuento automático por regla FEFO (First Expired, First Out)
+ *   con bloqueo pesimista SQL (lockForUpdate) para evitar condiciones de carrera.
+ * - BLOQUE 2: Recepción de remesas (lotes) y traspasos entre Bodega y Vitrina.
+ * - BLOQUE 3: Baja sanitaria por caducidad o merma (D.S. N° 466 ISP).
+ * - BLOQUE 4: Gestión del catálogo de medicamentos y alertas de poco stock / vencimiento.
  */
 class InventoryService
 {

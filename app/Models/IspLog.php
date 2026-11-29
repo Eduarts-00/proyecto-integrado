@@ -6,10 +6,19 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * ============================================================================
+ * MODELO ELOQUENT: IspLog (Tabla 'libro_control_isp')
+ * ============================================================================
+ * Representa cada asiento en el Libro Oficial de Control de Psicotrópicos y
+ * Estupefacientes (D.S. N° 404/405 ISP), registrando el folio de la receta,
+ * RUN del paciente, RUN del médico prescriptor, firma Q.F. y sello SHA-256.
+ */
 class IspLog extends Model
 {
     use HasFactory;
 
+    // BLOQUE 1: Configuración de tabla y atributos regulatorios ISP
     protected $table = 'libro_control_isp';
     protected $primaryKey = 'id_registro';
 
@@ -42,6 +51,7 @@ class IspLog extends Model
         ];
     }
 
+    // BLOQUE 2: Relaciones con la Venta, Medicamento, Lote, Vendedor solicitante y Q.F. autorizador
     public function detalle(): BelongsTo
     {
         return $this->belongsTo(SaleDetail::class, 'id_detalle', 'id_detalle');

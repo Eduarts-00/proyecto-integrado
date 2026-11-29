@@ -22,6 +22,7 @@
             'inventario' => 'FarmaNet Pro — Valorización de Inventario, Catálogo y Control de Lotes FEFO',
             'isp' => 'FarmaNet Pro — Libro Oficial de Control ISP (Recetas Retenidas D.S. N° 404/405)',
             'convenios' => 'FarmaNet Pro — Liquidación de Convenios de Salud y Copagos',
+            'auditoria' => 'FarmaNet Pro — Bitácora de Auditoría: Inicios de Sesión y Modificaciones',
         ];
         $tituloPrincipal = $titulosReporte[$tipo] ?? $titulosReporte['integral'];
     @endphp
@@ -271,6 +272,56 @@
                 @empty
                     <tr>
                         <td colspan="10" class="p-4 border text-center text-slate-400">Sin registros ISP en el período seleccionado.</td>
+                    </tr>
+                @endforelse
+            </tbody>
+        </table>
+    @endif
+
+    @if(in_array($tipo, ['integral', 'auditoria'], true) && isset($auditLogs))
+        <!-- 5. Bitácora de Auditoría: Inicios de Sesión y Modificaciones -->
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#1E40AF] mb-2">5. Bitácora de Auditoría — Inicios de Sesión y Modificaciones del Sistema</h2>
+        <table class="w-full text-left border border-slate-300 text-[11px] mb-10">
+            <thead class="bg-slate-100 text-slate-700">
+                <tr>
+                    <th class="p-2 border">Fecha / Hora</th>
+                    <th class="p-2 border">Categoría</th>
+                    <th class="p-2 border">Evento</th>
+                    <th class="p-2 border">Funcionario (RUN)</th>
+                    <th class="p-2 border">Detalle de Inicio de Sesión o Modificación</th>
+                    <th class="p-2 border">Terminal / IP</th>
+                    <th class="p-2 border">Sello SHA-256</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($auditLogs as $doc)
+                    @php
+                        $evCode = (string) ($doc['evento'] ?? 'EVENTO');
+                    @endphp
+                    <tr>
+                        <td class="p-1.5 border font-mono whitespace-nowrap">
+                            {{ isset($doc['marca_tiempo']) ? \Carbon\Carbon::parse($doc['marca_tiempo'])->timezone(config('app.timezone', 'America/Santiago'))->format('d-m-Y H:i:s') : '—' }}
+                        </td>
+                        <td class="p-1.5 border font-semibold whitespace-nowrap">
+                            {{ isset($auditService) ? $auditService->getCategoryLabel($evCode) : 'Operación' }}
+                        </td>
+                        <td class="p-1.5 border font-bold">{{ str_replace('_', ' ', $evCode) }}</td>
+                        <td class="p-1.5 border">
+                            {{ $doc['usuario_qf']['nombre'] ?? 'Sistema' }} ({{ $doc['usuario_qf']['rut'] ?? 'N/A' }})
+                        </td>
+                        <td class="p-1.5 border text-[10px] text-slate-600">
+                            {{ isset($auditService) ? $auditService->formatEventDetails($doc) : '' }}
+                        </td>
+                        <td class="p-1.5 border font-mono text-[10px]">
+                            {{ $doc['contexto_red']['terminal_id'] ?? 'POS-BOX-01' }} ({{ $doc['contexto_red']['ip_origen'] ?? '127.0.0.1' }})
+                        </td>
+                        <td class="p-1.5 border font-mono text-[10px]">
+                            {{ isset($doc['hash_bloque']) ? substr($doc['hash_bloque'], 0, 18) . '...' : '—' }}
+                        </td>
+                    </tr>
+                @empty
+                    <tr>
+                        <td colspan="7" class="p-4 border text-center text-slate-400">Sin registros de auditoría en el período seleccionado.</td>
                     </tr>
                 @endforelse
             </tbody>

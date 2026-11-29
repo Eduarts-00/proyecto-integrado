@@ -7,10 +7,21 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * ============================================================================
+ * MODELO ELOQUENT: Medication (Tabla 'medicamentos')
+ * ============================================================================
+ * Representa cada especialidad farmacéutica del catálogo (código de barras EAN,
+ * nombre comercial, principio activo, laboratorio, precio y condición de venta
+ * libre OTC o Receta Retenida ISP). Calcula dinámicamente su stock en Vitrina y Bodega.
+ */
 class Medication extends Model
 {
     use HasFactory;
 
+    /* ------------------------------------------------------------------------
+     * BLOQUE 1: Configuración de Tabla, Campos y Conversión de Tipos (Casts)
+     * ------------------------------------------------------------------------ */
     protected $table = 'medicamentos';
     protected $primaryKey = 'id_medicamento';
 
@@ -38,6 +49,9 @@ class Medication extends Model
         ];
     }
 
+    /* ------------------------------------------------------------------------
+     * BLOQUE 2: Relaciones con Lotes Físicos (1:N) y Vademécum de Convenios (N:M)
+     * ------------------------------------------------------------------------ */
     public function lotes(): HasMany
     {
         return $this->hasMany(Batch::class, 'id_medicamento', 'id_medicamento');
@@ -57,6 +71,10 @@ class Medication extends Model
             ->withTimestamps();
     }
 
+    /* ------------------------------------------------------------------------
+     * BLOQUE 3: Accesores de Cálculo de Stock Activo (Vitrina, Bodega y Total)
+     * Solo suma lotes activos (no dados de baja sanitaria) y con cantidad > 0.
+     * ------------------------------------------------------------------------ */
     public function getBarcodeAttribute(): string
     {
         return $this->codigo_barras;
@@ -106,6 +124,9 @@ class Medication extends Model
         return $this->stock_vitrina + $this->stock_bodega;
     }
 
+    /* ------------------------------------------------------------------------
+     * BLOQUE 4: Alertas de Control de Stock Mínimo (Quiebre o Poco Stock)
+     * ------------------------------------------------------------------------ */
     public function getUmbralStockBajoAttribute(): int
     {
         return max(15, (int) ($this->stock_minimo ?: 25));

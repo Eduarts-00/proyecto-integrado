@@ -1,5 +1,14 @@
 <?php
 
+/**
+ * ============================================================================
+ * ARCHIVO DE ENRUTAMIENTO WEB (routes/web.php) — FARMANET PRO
+ * ============================================================================
+ * Define todos los puntos de entrada HTTP de la aplicación divididos en bloques
+ * según el módulo funcional y protegidos por Middlewares de Autenticación ('auth'),
+ * Control de Acceso Basado en Roles ('role:...') y Límite de Peticiones ('throttle').
+ */
+
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HealthAgreementController;
@@ -9,20 +18,46 @@ use App\Http\Controllers\SaleController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
+// Redirección raíz hacia la pantalla de inicio de sesión
 Route::get('/', fn () => redirect()->route('login'));
 
-// Autenticación y Acceso Rápido Demo por Rol (Pantalla 1)
+/* ============================================================================
+ * BLOQUE 1: AUTENTICACIÓN Y CAMBIO RÁPIDO DE TURNO POR PIN (Pantalla 1)
+ * - GET /login: Muestra el formulario de ingreso y operadores designados.
+ * - POST /login: Valida RUN/Correo + Contraseña (protegido contra fuerza bruta con throttle).
+ * - POST /login/demo/{role}: Cambio rápido de sesión validando PIN de 4 dígitos.
+ * - POST /logout: Cierra sesión, invalida token CSRF y registra evento en auditoría.
+ * ============================================================================ */
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:30,1')->name('login.submit');
-Route::post('/login/demo/{role}', [AuthController::class, 'quickLogin'])->name('login.demo');
+Route::post('/login/demo/{role}', [AuthController::class, 'quickLogin'])->middleware('throttle:10,1')->name('login.demo');
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
+/* ============================================================================
+ * GRUPO PROTEGIDO: RUTAS QUE EXIGEN SESIÓN ACTIVA (Middleware 'auth')
+ * ============================================================================ */
 Route::middleware(['auth'])->group(function () {
+    // Endpoint AJAX para validar en vivo el PIN criptográfico del Químico Farmacéutico
     Route::post('/auth/validate-mfa', [AuthController::class, 'validateMFA'])
         ->middleware('throttle:30,1')
         ->name('auth.validate_mfa');
 
-    // Pantalla 2: Terminal Punto de Venta (POS) - Vendedor, Q.F., Administrador (lectura)
+    /* ------------------------------------------------------------------------
+     * BLOQUE 2: MI PERFIL INSTITUCIONAL Y CAMBIO DE CONTRASEÑA
+     * Accesible para los 4 roles autenticados. Permite consultar su credencial
+     * sanitaria, cambiar su contraseña personal y ver su historial de actividad.
+     * ------------------------------------------------------------------------ */
+    Route::middleware(['role:vendedor,quimico_farmaceutico,bodeguero,administrador'])->group(function () {
+        Route::get('/perfil', [UserController::class, 'showProfile'])->name('perfil.index');
+        Route::put('/perfil/password', [UserController::class, 'updateOwnPassword'])->name('perfil.password');
+        Route::put('/perfil/datos', [UserController::class, 'updateOwnProfile'])->name('perfil.update');
+    });
+
+    /* ------------------------------------------------------------------------
+     * BLOQUE 3: TERMINAL PUNTO DE VENTA (POS) — Pantalla 2
+     * Gestiona el carrito en sesión, aplicación de convenios, envío de recetas
+     * retenidas a la bandeja del Q.F. y emisión transaccional de boletas (ACID).
+     * ------------------------------------------------------------------------ */
     Route::middleware(['role:vendedor,quimico_farmaceutico,administrador'])->group(function () {
         Route::get('/pos', [SaleController::class, 'index'])->middleware('throttle:60,1')->name('pos.index');
         Route::post('/pos/add', [SaleController::class, 'addItem'])->middleware('throttle:60,1')->name('pos.add');
@@ -34,7 +69,11 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/pos/checkout', [SaleController::class, 'processCheckout'])->middleware('throttle:60,1')->name('pos.checkout');
     });
 
-    // Pantalla 3: Módulo de Convenios de Salud y Copagos (Lectura para Vendedor/Q.F./Admin; escritura exclusiva Admin)
+    /* ------------------------------------------------------------------------
+     * BLOQUE 4: CONVENIOS DE SALUD Y VADEMÉCUM — Pantalla 3
+     * Separación de privilegios: Vendedor y Q.F. solo consultan (GET);
+     * exclusivamente el Administrador puede crear, editar o deshabilitar convenios.
+     * ------------------------------------------------------------------------ */
     Route::middleware(['role:vendedor,quimico_farmaceutico,administrador'])->group(function () {
         Route::get('/convenios', [HealthAgreementController::class, 'index'])->name('convenios.index');
     });
@@ -46,15 +85,25 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/convenios/{idConvenio}', [HealthAgreementController::class, 'destroy'])->name('convenios.destroy');
     });
 
-    // Pantalla 4: Bandeja de Autorización de Recetas Retenidas (Q.F. y Administrador)
+    /* ------------------------------------------------------------------------
+     * BLOQUE 5: BANDEJA DE AUTORIZACIÓN DE RECETAS RETENIDAS ISP — Pantalla 4
+     * Fiscalización de psicotrópicos y estupefacientes (D.S. 404/405).
+     * La aprobación exige PIN del Q.F. y sella el registro en SQL y NoSQL.
+     * ------------------------------------------------------------------------ */
     Route::middleware(['role:quimico_farmaceutico,administrador'])->group(function () {
         Route::get('/autorizaciones', [IspValidationController::class, 'index'])->name('autorizaciones.index');
         Route::get('/api/autorizaciones/pendientes', [IspValidationController::class, 'listPending'])->name('autorizaciones.pending');
-        Route::post('/autorizaciones/{idRegistro}/aprobar', [IspValidationController::class, 'authorizePrescription'])->name('autorizaciones.approve');
+        Route::post('/autorizaciones/{idRegistro}/aprobar', [IspValidationController::class, 'authorizePrescription'])->middleware('throttle:10,1')->name('autorizaciones.approve');
         Route::post('/autorizaciones/{idRegistro}/rechazar', [IspValidationController::class, 'rejectPrescription'])->name('autorizaciones.reject');
     });
 
-    // Pantalla 5: Panel de Gestión Logística de Inventario (FEFO)
+    /* ------------------------------------------------------------------------
+     * BLOQUE 6: GESTIÓN LOGÍSTICA DE INVENTARIO FEFO — Pantalla 5
+     * - Lectura FEFO: Todos los roles operativos.
+     * - Alta/edición de medicamentos del catálogo: Q.F. y Administrador.
+     * - Ingreso de lotes (remesas) y traspaso Bodega -> Vitrina: Bodeguero y Admin.
+     * - Baja sanitaria por caducidad/merma (D.S. 466): Exclusivo Q.F. (SoD).
+     * ------------------------------------------------------------------------ */
     Route::middleware(['role:bodeguero,quimico_farmaceutico,vendedor,administrador'])->group(function () {
         Route::get('/inventario', [InventoryController::class, 'index'])->name('inventario.index');
         Route::get('/api/inventario/fefo', [InventoryController::class, 'getFefoList'])->name('inventario.fefo');
@@ -80,7 +129,11 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/inventario/lotes/{idLote}/estado', [InventoryController::class, 'toggleBatchStatus'])->name('inventario.toggle_batch');
     });
 
-    // Pantalla 6: Dashboard Gerencial y Analítica (Exclusivo Administrador)
+    /* ------------------------------------------------------------------------
+     * BLOQUE 7: DASHBOARD GERENCIAL, MANTENEDOR DE USUARIOS Y EXPORTACIÓN DE LOGS
+     * Exclusivo Administrador General. Incluye reportes SII/ISP y extracción
+     * forense de logs de inicios de sesión y modificaciones del sistema.
+     * ------------------------------------------------------------------------ */
     Route::middleware(['role:administrador'])->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard.index');
         Route::get('/dashboard/export/pdf', [DashboardController::class, 'exportPdf'])->name('dashboard.export.pdf');
@@ -88,6 +141,11 @@ Route::middleware(['auth'])->group(function () {
 
         // HU-05: Mantenedor de Usuarios RBAC, Configuración de Cambio Rápido por PIN y Auditoría Forense NoSQL
         Route::get('/usuarios', [UserController::class, 'index'])->name('usuarios.index');
+        Route::post('/usuarios/logs/resellar', [UserController::class, 'resealLogs'])->name('usuarios.logs.reseal');
+        Route::get('/usuarios/logs/export/excel', [UserController::class, 'exportLogsExcel'])->name('usuarios.logs.export.excel');
+        Route::get('/usuarios/logs/export/csv', [UserController::class, 'exportLogsCsv'])->name('usuarios.logs.export.csv');
+        Route::get('/usuarios/logs/export/pdf', [UserController::class, 'exportLogsPdf'])->name('usuarios.logs.export.pdf');
+        Route::get('/usuarios/logs/export/json', [UserController::class, 'exportLogsJson'])->name('usuarios.logs.export.json');
         Route::post('/usuarios', [UserController::class, 'store'])->name('usuarios.store');
         Route::post('/usuarios/acceso-rapido', [UserController::class, 'updateQuickAccessList'])->name('usuarios.update_quick_access_list');
         Route::put('/usuarios/{idUsuario}', [UserController::class, 'update'])->name('usuarios.update');
@@ -97,6 +155,6 @@ Route::middleware(['auth'])->group(function () {
     });
 });
 
-// Cualquier ruta inexistente escrita en la barra de direcciones redirige automáticamente al inicio
+// Ruta comodín (Fallback): cualquier URL inexistente redirige limpiamente al inicio sin exponer pantallas 404
 Route::fallback(fn () => redirect()->route('login'));
 

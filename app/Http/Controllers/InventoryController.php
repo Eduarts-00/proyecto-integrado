@@ -9,6 +9,19 @@ use App\Services\InventoryService;
 use Illuminate\Http\Request;
 use RuntimeException;
 
+/**
+ * ============================================================================
+ * CONTROLADOR DE LOGÍSTICA E INVENTARIO FEFO: InventoryController
+ * ============================================================================
+ * Gestiona el abastecimiento y control sanitario de stock:
+ * - BLOQUE 1 (index, getFefoList): Visualización y filtrado de lotes por ubicación
+ *   (Vitrina, Bodega, Bajas, Catálogo), estado FEFO y alertas de poco stock.
+ * - BLOQUE 2 (registerBatch, transferToDisplay, transferToStorage): Ingreso de nuevas
+ *   remesas físicas y traspasos entre Bodega y Vitrina auditados en la bitácora.
+ * - BLOQUE 3 (toggleBatchStatus): Baja sanitaria por caducidad o merma (exclusivo Q.F. - D.S. 466).
+ * - BLOQUE 4 (storeMedication, updateMedication, togglePrescriptionRestriction):
+ *   Mantenedor del catálogo farmacéutico y condición de Receta Retenida ISP.
+ */
 class InventoryController extends Controller
 {
     public function __construct(
@@ -159,6 +172,16 @@ class InventoryController extends Controller
 
         try {
             $batch = $this->inventoryService->registerBatch($data);
+            $batch->loadMissing('medicamento');
+
+            $this->auditLogService->recordSecurityEvent('INGRESO_REMESA_LOTE', [
+                'id_lote' => $batch->id_lote,
+                'lote_codigo' => $batch->lote_codigo,
+                'medicamento' => $batch->medicamento?->nombre_comercial,
+                'ubicacion' => $batch->ubicacion,
+                'cantidad' => $batch->cantidad,
+                'fecha_vencimiento' => $batch->fecha_vencimiento?->toDateString(),
+            ], $request->user());
 
             if ($request->expectsJson()) {
                 return response()->json(['data' => $batch], 201);
@@ -190,6 +213,14 @@ class InventoryController extends Controller
                 (int) $data['id_lote'],
                 (int) $data['cantidad']
             );
+            $loteVitrina->loadMissing('medicamento');
+
+            $this->auditLogService->recordSecurityEvent('TRASPASO_BODEGA_A_VITRINA', [
+                'id_lote_bodega' => (int) $data['id_lote'],
+                'lote_codigo' => $loteVitrina->lote_codigo,
+                'medicamento' => $loteVitrina->medicamento?->nombre_comercial,
+                'cantidad_traspasada' => (int) $data['cantidad'],
+            ], $request->user());
 
             return redirect()->route('inventario.index', ['ubicacion' => 'VITRINA'])
                 ->with('success', "Traspaso FEFO completado: {$data['cantidad']} unidades del lote {$loteVitrina->lote_codigo} disponibles en Vitrina.");

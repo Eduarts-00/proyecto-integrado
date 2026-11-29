@@ -7,10 +7,19 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * ============================================================================
+ * MODELO ELOQUENT: Batch (Tabla 'inventario_lotes')
+ * ============================================================================
+ * Representa cada remesa o lote físico de un medicamento ubicado en 'BODEGA'
+ * o 'VITRINA'. Implementa los cálculos de días restantes y el semáforo sanitario
+ * bajo la metodología FEFO (First Expired, First Out).
+ */
 class Batch extends Model
 {
     use HasFactory;
 
+    // BLOQUE 1: Mapeo de tabla, clave primaria y atributos de lote/baja sanitaria
     protected $table = 'inventario_lotes';
     protected $primaryKey = 'id_lote';
 
@@ -37,6 +46,7 @@ class Batch extends Model
         ];
     }
 
+    // BLOQUE 2: Relación con el medicamento del catálogo al que pertenece el lote
     public function medicamento(): BelongsTo
     {
         return $this->belongsTo(Medication::class, 'id_medicamento', 'id_medicamento');
@@ -57,6 +67,7 @@ class Batch extends Model
         return $this->ubicacion;
     }
 
+    // BLOQUE 3: Cálculo de vigencia FEFO (días restantes hasta la fecha de vencimiento)
     public function getDiasRestantesAttribute(): int
     {
         if (! $this->fecha_vencimiento) {
@@ -66,6 +77,7 @@ class Batch extends Model
         return (int) Carbon::today()->diffInDays($this->fecha_vencimiento->copy()->startOfDay(), false);
     }
 
+    // BLOQUE 4: Semáforo FEFO ('vencido' <= 0d, 'critico' < 20d, 'alerta' <= 30d, 'optimo' > 30d)
     public function getSemaforoFefoAttribute(): string
     {
         $dias = $this->dias_restantes;

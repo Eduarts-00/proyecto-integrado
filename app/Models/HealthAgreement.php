@@ -9,10 +9,18 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * ============================================================================
+ * MODELO ELOQUENT: HealthAgreement (Tabla 'convenios_salud')
+ * ============================================================================
+ * Representa los convenios de salud (Fonasa, GES/AUGE, Isapres) con sus fechas
+ * contractuales de vigencia y su Vademécum de medicamentos adheridos.
+ */
 class HealthAgreement extends Model
 {
     use HasFactory;
 
+    // BLOQUE 1: Configuración de tabla y atributos del convenio
     protected $table = 'convenios_salud';
     protected $primaryKey = 'id_convenio';
 
@@ -36,6 +44,7 @@ class HealthAgreement extends Model
         ];
     }
 
+    // BLOQUE 2: Relaciones con Ventas (1:N) y Vademécum de Medicamentos (N:M)
     public function ventas(): HasMany
     {
         return $this->hasMany(Sale::class, 'id_convenio', 'id_convenio');
@@ -58,9 +67,7 @@ class HealthAgreement extends Model
             ->withTimestamps();
     }
 
-    /**
-     * Determina si un medicamento específico está cubierto por el Vademécum del convenio.
-     */
+    // BLOQUE 3: Reglas de Negocio del Vademécum (verifica si un medicamento tiene descuento en este convenio)
     public function cubreMedicamento(int|Medication $medicamento): bool
     {
         return $this->obtenerPorcentajeParaMedicamento($medicamento) > 0;
@@ -96,9 +103,7 @@ class HealthAgreement extends Model
         return $pctEspecifico !== null ? (float) $pctEspecifico : (float) $this->porcentaje_descuento;
     }
 
-    /**
-     * Filtra únicamente los convenios habilitados y dentro de su rango de fechas de vigencia.
-     */
+    // BLOQUE 4: Control de Vigencia Temporal (Programado, Vigente, Vencido o Deshabilitado)
     public function scopeVigentes(Builder $query): Builder
     {
         $hoy = Carbon::today()->toDateString();

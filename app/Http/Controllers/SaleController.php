@@ -14,6 +14,19 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
+/**
+ * ============================================================================
+ * CONTROLADOR DEL PUNTO DE VENTA (POS): SaleController
+ * ============================================================================
+ * Orquesta la atención de mostrador en tiempo real:
+ * - BLOQUE 1 (index): Carga catálogo activo, lotes FEFO en Vitrina, convenios vigentes
+ *   y calcula la liquidación del carrito activo en sesión.
+ * - BLOQUE 2 (addItem, updateItemQuantity, removeItem, applyHealthDiscount, clearCart):
+ *   Operaciones del carrito de compras (incluye soporte de multiplicador de lector láser "3*EAN").
+ * - BLOQUE 3 (requestPrescriptionQueue): Envía solicitudes de medicamentos controlados
+ *   a la Bandeja de Autorización del Químico Farmacéutico.
+ * - BLOQUE 4 (processCheckout): Procesa el pago invocando a SaleService bajo transacción ACID.
+ */
 class SaleController extends Controller
 {
     public function __construct(
@@ -318,6 +331,10 @@ class SaleController extends Controller
             'rut_medico' => ['required', 'string', 'min:8', 'max:15'],
             'folio_receta' => ['required', 'string', 'min:4', 'max:30', 'regex:/^[A-Za-z0-9\-_]+$/'],
         ]);
+
+        if (! RutValidator::validate($data['rut_paciente']) || ! RutValidator::validate($data['rut_medico'])) {
+            return back()->withInput()->with('error', 'El RUN del paciente o del médico prescriptor no es válido (Módulo 11).');
+        }
 
         $med = Medication::findOrFail($data['id_medicamento']);
         $loteFefo = $this->inventoryService->getFefoBatch($med->id_medicamento, 'VITRINA');

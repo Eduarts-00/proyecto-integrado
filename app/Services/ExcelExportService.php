@@ -4,11 +4,20 @@ namespace App\Services;
 
 use ZipArchive;
 
+/**
+ * ============================================================================
+ * SERVICIO DE EXPORTACIÓN CONTABLE: ExcelExportService (OpenXML .xlsx Nativo)
+ * ============================================================================
+ * Construye archivos Microsoft Excel (.xlsx) reales empaquetando la estructura
+ * XML oficial (Content_Types, Workbook, Styles y Worksheets) mediante ZipArchive,
+ * sin depender de librerías externas pesadas. Soporta múltiples hojas, estilos
+ * corporativos y formato numérico/monetario chileno ($#,##0).
+ */
 class ExcelExportService
 {
     /**
-     * Genera un archivo Microsoft Excel (.xlsx) nativo (OpenXML) con múltiples hojas,
-     * estilos corporativos, anchos de columna ajustados y tipos numéricos/monetarios reales.
+     * BLOQUE 1: Orquestador de generación del contenedor OpenXML (.xlsx).
+     * Crea el archivo ZIP temporal y ensambla el libro, la hoja de estilos y cada pestaña.
      *
      * @param  array<int, array{
      *     title: string,

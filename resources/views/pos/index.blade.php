@@ -590,9 +590,12 @@
                 </div>
                 <div>
                     <label class="block font-bold text-[#EF4444] mb-1">PIN de Autorización Q.F.</label>
-                    <input type="password" name="autorizacion_isp[pin_qf]" value="4421" required
+                    <input type="password" name="autorizacion_isp[pin_qf]" required
                            minlength="4" maxlength="6"
-                           placeholder="Ingrese PIN"
+                           inputmode="numeric"
+                           autocomplete="off"
+                           placeholder="••••"
+                           oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)"
                            class="w-full px-3 py-2 rounded-lg border-2 border-red-300 bg-red-50/40 font-mono-code font-bold text-center">
                 </div>
             </div>
@@ -702,6 +705,15 @@
         return '$' + Math.round(Number(n || 0)).toLocaleString('es-CL');
     }
 
+    function escapePosHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
     // Filtrar tarjetas del catálogo en la página y mostrar sugerencias que empiezan con esas letras
     function filterCatalogInPage() {
         const searchInput = document.getElementById('pos-search-input');
@@ -792,24 +804,31 @@
             : `Coincidencias para "${rawQuery}" (${combined.length})`;
 
         resultsBox.innerHTML = combined.map(m => {
+            const safeId = parseInt(m.id_medicamento, 10) || 0;
+            const safeStock = parseInt(m.stock_vitrina, 10) || 0;
+            const safePct = parseInt(m.pct_convenio, 10) || 0;
+            const safeNombre = escapePosHtml(m.nombre_comercial);
+            const safePrincipio = escapePosHtml(m.principio_activo);
+            const safeLab = escapePosHtml(m.laboratorio);
+
             const badgeReceta = m.es_controlado
                 ? `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-red-100 text-red-700 border border-red-200">🔒 Retenida</span>`
                 : `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-emerald-100 text-emerald-700">Venta Libre</span>`;
 
-            const badgeConvenio = m.pct_convenio > 0
-                ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-100 text-[#1E40AF]">🏷️ -${m.pct_convenio}%</span>`
+            const badgeConvenio = safePct > 0
+                ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-100 text-[#1E40AF]">🏷️ -${safePct}%</span>`
                 : '';
 
-            const precioHtml = m.pct_convenio > 0
+            const precioHtml = safePct > 0
                 ? `<div class="text-[10px] font-mono-code text-slate-400 line-through">${fmtClpJs(m.precio_unitario)}</div>
                    <div class="font-mono-code font-extrabold text-xs text-emerald-700">${fmtClpJs(m.precio_con_descuento)}</div>`
                 : `<div class="font-mono-code font-extrabold text-xs text-slate-900">${fmtClpJs(m.precio_unitario)}</div>`;
 
-            const actionHtml = m.stock_vitrina > 0
-                ? `<form action="${POS_ADD_URL}" method="POST" class="flex items-center gap-1.5 shrink-0">
-                       <input type="hidden" name="_token" value="${CSRF_TOKEN}">
-                       <input type="hidden" name="id_medicamento" value="${m.id_medicamento}">
-                       <input type="number" name="cantidad" value="1" min="1" max="${m.stock_vitrina}"
+            const actionHtml = safeStock > 0
+                ? `<form action="${escapePosHtml(POS_ADD_URL)}" method="POST" class="flex items-center gap-1.5 shrink-0">
+                       <input type="hidden" name="_token" value="${escapePosHtml(CSRF_TOKEN)}">
+                       <input type="hidden" name="id_medicamento" value="${safeId}">
+                       <input type="number" name="cantidad" value="1" min="1" max="${safeStock}"
                               title="Cantidad a agregar"
                               class="w-12 px-1.5 py-1 text-center text-xs font-mono-code font-bold rounded-lg border border-slate-300">
                        <button type="submit" class="px-2.5 py-1.5 rounded-lg ${m.es_controlado ? 'bg-red-600 hover:bg-red-700' : 'bg-[#1E40AF] hover:bg-blue-800'} text-white font-bold text-[11px] whitespace-nowrap">
@@ -822,12 +841,12 @@
                 <div class="px-3.5 py-2.5 hover:bg-blue-50/50 flex items-center justify-between gap-3 transition">
                     <div class="min-w-0">
                         <div class="flex items-center gap-1.5 flex-wrap">
-                            <span class="font-bold text-xs text-slate-900">${m.nombre_comercial}</span>
+                            <span class="font-bold text-xs text-slate-900">${safeNombre}</span>
                             ${badgeReceta}
                             ${badgeConvenio}
                         </div>
                         <div class="text-[11px] text-slate-500 truncate">
-                            ${m.principio_activo} • <strong>${m.laboratorio}</strong> • <span class="text-emerald-700 font-semibold">Vitrina: ${m.stock_vitrina} u.</span>
+                            ${safePrincipio} • <strong>${safeLab}</strong> • <span class="text-emerald-700 font-semibold">Vitrina: ${safeStock} u.</span>
                         </div>
                     </div>
                     <div class="flex items-center gap-3 shrink-0">

@@ -77,11 +77,12 @@
             <div class="md:col-span-4">
                 <label for="exp-tipo" class="block text-[11px] font-bold text-slate-600 mb-1">Libro o Reporte a Emitir</label>
                 <select id="exp-tipo" name="tipo" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800 focus:border-[#1E40AF] outline-none">
-                    <option value="integral">Reporte Integral Consolidado (4 Hojas: Ventas, Stock, ISP, Convenios)</option>
+                    <option value="integral">Reporte Integral Consolidado (5 Hojas: Ventas, Stock, ISP, Convenios y Logs)</option>
                     <option value="ventas">1. Libro de Ventas y Arqueo Tributario SII (IVA 19%)</option>
                     <option value="inventario">2. Catálogo, Valorización de Stock y Vencimientos FEFO</option>
                     <option value="isp">3. Libro Oficial de Control ISP (Recetas Retenidas D.S. 404/405)</option>
                     <option value="convenios">4. Liquidación de Convenios de Salud y Copagos</option>
+                    <option value="auditoria">5. Bitácora de Auditoría y Logs (Inicios de Sesión y Modificaciones)</option>
                 </select>
             </div>
 

@@ -149,59 +149,210 @@
         </div>
     </div>
 
-    <!-- Bitácora de Actividad del Sistema -->
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    📋 Registro de Actividad y Auditoría del Sistema
-                </h2>
-                <p class="text-[11px] text-slate-400">
-                    Historial de autorizaciones sanitarias, cambios de sesión con PIN y modificaciones administrativas.
+    <!-- Bitácora de Actividad del Sistema y Exportación de Auditoría -->
+    @php
+        $filtrosActivos = $auditFilters ?? [
+            'categoria' => 'todos',
+            'usuario' => '',
+            'q' => '',
+            'fecha_desde' => '',
+            'fecha_hasta' => '',
+        ];
+        $exportQueryParams = array_filter($filtrosActivos, fn ($v) => $v !== '' && $v !== null);
+        $hayFiltroPersonalizado = ($filtrosActivos['categoria'] ?? 'todos') !== 'todos'
+            || ! empty($filtrosActivos['usuario'])
+            || ! empty($filtrosActivos['q'])
+            || ! empty($filtrosActivos['fecha_desde'])
+            || ! empty($filtrosActivos['fecha_hasta']);
+        $compromisedIds = $integrityReport['compromised_ids'] ?? [];
+    @endphp
+
+    {{-- Alerta Automática en caso de que alguien altere o borre un registro del archivo de logs --}}
+    @if(!($chainIntegrity ?? true))
+        <div class="p-4 rounded-xl bg-red-50 border border-red-300 text-red-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+            <div class="space-y-1">
+                <div class="font-extrabold text-sm text-red-800">
+                    Aviso de Integridad: Se detectaron {{ $integrityReport['compromised_count'] ?? 1 }} registro(s) con sello SHA-256 desincronizado o modificado
+                </div>
+                <p class="text-red-700">
+                    @if(!empty($integrityReport['first_failure_detail']))
+                        Origen detectado: <strong>{{ $integrityReport['first_failure_detail'] }}</strong>
+                    @endif
                 </p>
             </div>
-            <span class="px-3 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200 font-mono-code text-[11px]">
-                {{ count($auditLogs) }} registro(s)
-            </span>
+            <div class="flex items-center gap-2 shrink-0">
+                <form action="{{ route('usuarios.logs.reseal') }}" method="POST" class="inline">
+                    @csrf
+                    <button type="submit"
+                            class="px-3.5 py-2 rounded-lg bg-red-700 hover:bg-red-800 text-white font-bold text-xs shadow-2xs transition">
+                        Corregir y Resellar Bitácora
+                    </button>
+                </form>
+                <a href="{{ route('usuarios.logs.export.pdf', $exportQueryParams) }}" target="_blank"
+                   class="px-3 py-2 rounded-lg border border-red-300 bg-white hover:bg-red-100 text-red-800 font-bold text-xs transition">
+                    Ver Acta PDF
+                </a>
+            </div>
+        </div>
+    @endif
+
+    <div id="bitacora-auditoria-logs" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <!-- Encabezado y Acciones de Exportación Oficial -->
+        <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/60 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-800">
+                        Bitácora de Auditoría — Inicios de Sesión y Modificaciones
+                    </h2>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ ($chainIntegrity ?? true) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-100 text-red-800 border border-red-300 animate-pulse-badge' }}">
+                        {{ ($chainIntegrity ?? true) ? 'Bitácora Íntegra (Respaldo SHA-256 en exportación)' : 'ALERTA: Bitácora Alterada' }}
+                    </span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">
+                    Trazabilidad de funcionarios que iniciaron sesión, cambiaron de turno por PIN o realizaron modificaciones. El código de verificación SHA-256 se incluye automáticamente al exportar.
+                </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="{{ route('usuarios.logs.export.excel', $exportQueryParams) }}"
+                   class="px-3.5 py-2 rounded-lg border border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition"
+                   title="Descargar libro Microsoft Excel (.xlsx) con hojas de Bitácora General, Inicios de Sesión y Modificaciones">
+                    Exportar Excel (.xlsx)
+                </a>
+                <a href="{{ route('usuarios.logs.export.pdf', $exportQueryParams) }}" target="_blank"
+                   class="px-3.5 py-2 rounded-lg border border-blue-200 bg-blue-50/80 hover:bg-blue-100 text-[#1E40AF] text-xs font-bold transition"
+                   title="Emitir Acta Oficial de Auditoría en formato PDF para impresión o archivo">
+                    Emitir Acta PDF
+                </a>
+            </div>
         </div>
 
-        <div class="overflow-x-auto max-h-[420px]">
+        <!-- Barra Única de Filtrado de Auditoría -->
+        <form action="{{ route('usuarios.index') }}#bitacora-auditoria-logs" method="GET" class="px-6 py-3.5 border-b border-slate-200 bg-slate-50/30 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end text-xs">
+            <div class="lg:col-span-3">
+                <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Ámbito del Registro</label>
+                <select name="categoria" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800 focus:border-[#1E40AF] outline-none">
+                    <option value="todos" {{ ($filtrosActivos['categoria'] ?? 'todos') === 'todos' ? 'selected' : '' }}>
+                        Todos los registros ({{ $totalLogsCount ?? count($auditLogs) }})
+                    </option>
+                    <option value="sesiones" {{ ($filtrosActivos['categoria'] ?? '') === 'sesiones' ? 'selected' : '' }}>
+                        Inicios y cambios de sesión ({{ $logsSesionesCount ?? 0 }})
+                    </option>
+                    <option value="modificaciones" {{ ($filtrosActivos['categoria'] ?? '') === 'modificaciones' ? 'selected' : '' }}>
+                        Modificaciones del sistema ({{ $logsModificacionesCount ?? 0 }})
+                    </option>
+                    <option value="seguridad" {{ ($filtrosActivos['categoria'] ?? '') === 'seguridad' ? 'selected' : '' }}>
+                        Alertas de seguridad ({{ $logsSeguridadCount ?? 0 }})
+                    </option>
+                </select>
+            </div>
+
+            <div class="lg:col-span-3">
+                <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Funcionario</label>
+                <select name="usuario" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 focus:border-[#1E40AF] outline-none">
+                    <option value="">Todos los funcionarios</option>
+                    @foreach($usuarios as $uFiltro)
+                        <option value="{{ $uFiltro->rut }}" {{ ($filtrosActivos['usuario'] ?? '') === $uFiltro->rut ? 'selected' : '' }}>
+                            {{ $uFiltro->nombre_completo }} ({{ $uFiltro->rut }})
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div class="lg:col-span-2">
+                <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Búsqueda</label>
+                <input type="text"
+                       name="q"
+                       value="{{ $filtrosActivos['q'] ?? '' }}"
+                       maxlength="120"
+                       placeholder="Folio, lote, acción..."
+                       class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 focus:border-[#1E40AF] outline-none">
+            </div>
+
+            <div class="lg:col-span-1">
+                <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Desde</label>
+                <input type="date"
+                       name="fecha_desde"
+                       value="{{ $filtrosActivos['fecha_desde'] ?? '' }}"
+                       class="w-full px-2 py-2 rounded-lg border border-slate-300 bg-white font-mono-code text-[11px] text-slate-700">
+            </div>
+
+            <div class="lg:col-span-1">
+                <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Hasta</label>
+                <input type="date"
+                       name="fecha_hasta"
+                       value="{{ $filtrosActivos['fecha_hasta'] ?? '' }}"
+                       class="w-full px-2 py-2 rounded-lg border border-slate-300 bg-white font-mono-code text-[11px] text-slate-700">
+            </div>
+
+            <div class="lg:col-span-2 flex items-center gap-1.5">
+                <button type="submit"
+                        class="flex-1 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold transition">
+                    Filtrar
+                </button>
+                @if($hayFiltroPersonalizado)
+                    <a href="{{ route('usuarios.index') }}#bitacora-auditoria-logs"
+                       class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 font-semibold transition">
+                        Limpiar
+                    </a>
+                @endif
+            </div>
+        </form>
+
+        <!-- Tabla de Registros de Auditoría (En pantalla limpia; el sello SHA-256 se incluye en el archivo exportado) -->
+        <div class="overflow-x-auto max-h-[440px]">
             <table class="w-full text-left border-collapse">
                 <thead>
-                    <tr class="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-400 bg-slate-50/40">
+                    <tr class="border-b border-slate-200 text-[10px] font-bold uppercase text-slate-400 bg-slate-50/40 whitespace-nowrap">
                         <th class="py-3 px-5">Fecha / Hora</th>
-                        <th class="py-3 px-5">Evento</th>
+                        <th class="py-3 px-5">Ámbito</th>
+                        <th class="py-3 px-5">Operación Registrada</th>
                         <th class="py-3 px-5">Funcionario</th>
+                        <th class="py-3 px-5">Detalle</th>
                         <th class="py-3 px-5">Terminal / IP</th>
-                        <th class="py-3 px-5">Código de Verificación</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 text-xs">
                     @forelse($auditLogs as $doc)
-                        <tr class="hover:bg-slate-50/80">
-                            <td class="py-3 px-5 font-mono-code text-[11px] text-slate-500">
+                        @php
+                            $evCode = (string) ($doc['evento'] ?? 'EVENTO');
+                            $catLabel = isset($auditService) ? $auditService->getCategoryLabel($evCode) : 'Modificación';
+                            $evTitle = isset($auditService) ? $auditService->getEventTitle($evCode) : str_replace('_', ' ', $evCode);
+                            $detalleStr = isset($auditService) ? $auditService->formatEventDetails($doc) : '';
+                            $esAlterado = in_array((string) ($doc['_id'] ?? ''), $compromisedIds, true);
+                        @endphp
+                        <tr class="hover:bg-slate-50/80 {{ $esAlterado ? 'bg-red-50/80' : '' }}">
+                            <td class="py-3 px-5 font-mono-code text-[11px] text-slate-500 whitespace-nowrap">
                                 {{ isset($doc['marca_tiempo']) ? \Carbon\Carbon::parse($doc['marca_tiempo'])->timezone(config('app.timezone', 'America/Santiago'))->format('d-m-Y H:i:s') : '—' }}
                             </td>
-                            <td class="py-3 px-5">
-                                <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-semibold text-[11px]">
-                                    {{ str_replace('_', ' ', $doc['evento'] ?? 'EVENTO') }}
+                            <td class="py-3 px-5 whitespace-nowrap">
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ $catLabel === 'Sesión y Acceso' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : ($catLabel === 'Seguridad' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-blue-50 text-[#1E40AF] border border-blue-200') }}">
+                                    {{ $catLabel }}
                                 </span>
+                                @if($esAlterado)
+                                    <span class="ml-1 px-2 py-0.5 rounded text-[10px] font-extrabold bg-red-600 text-white">
+                                        ALTERADO
+                                    </span>
+                                @endif
                             </td>
-                            <td class="py-3 px-5">
+                            <td class="py-3 px-5 font-semibold text-slate-800 whitespace-nowrap">
+                                {{ $evTitle }}
+                            </td>
+                            <td class="py-3 px-5 whitespace-nowrap">
                                 <div class="font-semibold text-slate-800">{{ $doc['usuario_qf']['nombre'] ?? 'Sistema' }}</div>
                                 <div class="text-[10px] font-mono-code text-slate-400">{{ $doc['usuario_qf']['rut'] ?? '' }}</div>
                             </td>
-                            <td class="py-3 px-5 font-mono-code text-[11px] text-slate-500">
-                                {{ $doc['contexto_red']['terminal_id'] ?? 'POS-BOX-01' }} ({{ $doc['contexto_red']['ip_origen'] ?? '127.0.0.1' }})
+                            <td class="py-3 px-5 text-[11px] text-slate-600 max-w-lg">
+                                {{ $detalleStr }}
                             </td>
-                            <td class="py-3 px-5 font-mono-code text-[10px] text-slate-400">
-                                {{ isset($doc['hash_bloque']) ? substr($doc['hash_bloque'], 0, 20) . '...' : '—' }}
+                            <td class="py-3 px-5 font-mono-code text-[11px] text-slate-500 whitespace-nowrap">
+                                {{ $doc['contexto_red']['terminal_id'] ?? 'POS-BOX-01' }} ({{ $doc['contexto_red']['ip_origen'] ?? '127.0.0.1' }})
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="5" class="py-8 text-center text-slate-400 text-xs">
-                                Sin registros de actividad recientes.
+                            <td colspan="6" class="py-8 text-center text-slate-400 text-xs">
+                                No se encontraron registros de actividad para los filtros aplicados.
                             </td>
                         </tr>
                     @endforelse

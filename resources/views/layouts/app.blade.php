@@ -30,6 +30,9 @@
         $lowStockAlertsLayout = $invServiceLayout->checkLowStockAlerts();
         $lowStockCountLayout = $lowStockAlertsLayout->count();
         $fefoAlertsCountLayout = $invServiceLayout->checkExpiryAlerts(30)->count();
+        $auditIntegrityLayout = $role === 'administrador'
+            ? app(\App\Services\AuditLogService::class)->verifyChainIntegrity()
+            : true;
         $quickSwitchUsers = \App\Models\User::with('rol')
             ->where('activo', true)
             ->where('acceso_rapido', true)
@@ -54,6 +57,9 @@
             </div>
         </div>
         <div class="flex items-center gap-2">
+            <a href="{{ route('perfil.index') }}" class="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold">
+                👤 Mi Perfil
+            </a>
             <form action="{{ route('logout') }}" method="POST">
                 @csrf
                 <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-red-500/20 border border-red-400/30 text-red-200 text-xs font-semibold">
@@ -80,29 +86,40 @@
                 </div>
             </div>
 
-            <!-- Perfil Activo (con acceso directo a Cerrar Sesión arriba) -->
+            <!-- Perfil Activo (con acceso directo a Mi Perfil y Cerrar Sesión) -->
             <div class="p-3.5 mx-3 my-3 rounded-xl bg-slate-800/60 border border-slate-700/60">
                 <div class="flex items-center gap-3">
-                    <div class="w-9 h-9 rounded-full bg-[#1E40AF] flex items-center justify-center font-bold text-xs text-white uppercase shrink-0">
+                    <a href="{{ route('perfil.index') }}"
+                       title="Mi Perfil y Seguridad"
+                       class="w-9 h-9 rounded-full bg-[#1E40AF] hover:bg-blue-700 flex items-center justify-center font-bold text-xs text-white uppercase shrink-0 transition">
                         {{ substr($currentUser?->nombre_completo ?? 'U', 0, 1) }}
-                    </div>
+                    </a>
                     <div class="overflow-hidden flex-1">
-                        <p class="font-semibold text-xs text-white truncate">{{ $currentUser?->nombre_completo }}</p>
+                        <a href="{{ route('perfil.index') }}" class="font-semibold text-xs text-white hover:text-blue-300 truncate block transition">
+                            {{ $currentUser?->nombre_completo }}
+                        </a>
                         <p class="text-[10px] text-slate-400 font-mono-code">{{ $currentUser?->rut }}</p>
                     </div>
                 </div>
-                <div class="mt-2.5 flex items-center justify-between gap-2">
-                    <span class="inline-block text-[10px] font-semibold px-2.5 py-0.5 rounded-md border {{ $badgeColors[$role] ?? 'bg-blue-600/30 text-blue-200' }}">
+                <div class="mt-2.5 pt-2.5 border-t border-slate-700/60 flex items-center justify-between gap-1.5">
+                    <span class="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-md border {{ $badgeColors[$role] ?? 'bg-blue-600/30 text-blue-200' }}">
                         {{ $currentUser?->role_label }}
                     </span>
-                    <form action="{{ route('logout') }}" method="POST">
-                        @csrf
-                        <button type="submit"
-                                title="Cerrar sesión actual"
-                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-500/15 hover:bg-red-500/30 text-red-300 border border-red-500/30 text-[10px] font-semibold transition">
-                            ↪ Salir
-                        </button>
-                    </form>
+                    <div class="flex items-center gap-1.5">
+                        <a href="{{ route('perfil.index') }}"
+                           title="Configuración de perfil y cambio de contraseña"
+                           class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold transition {{ request()->routeIs('perfil.*') ? 'bg-[#1E40AF] text-white border border-blue-400/40' : 'bg-slate-700/70 hover:bg-slate-700 text-slate-200 border border-slate-600' }}">
+                            Mi Perfil
+                        </a>
+                        <form action="{{ route('logout') }}" method="POST">
+                            @csrf
+                            <button type="submit"
+                                    title="Cerrar sesión actual"
+                                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-500/15 hover:bg-red-500/30 text-red-300 border border-red-500/30 text-[10px] font-semibold transition">
+                                ↪ Salir
+                            </button>
+                        </form>
+                    </div>
                 </div>
             </div>
 
@@ -310,6 +327,15 @@
                 @if($pendingIspCount > 0 && in_array($role, ['quimico_farmaceutico', 'administrador'], true))
                     <a href="{{ route('autorizaciones.index') }}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-[#EF4444] font-semibold text-[11px] animate-pulse-badge">
                         ⚠️ {{ $pendingIspCount }} Receta(s) Pendiente(s)
+                    </a>
+                @endif
+
+                {{-- 4. Alerta Superior si un Log de Auditoría fue alterado manualmente (Solo Administrador) --}}
+                @if(!$auditIntegrityLayout && $role === 'administrador')
+                    <a href="{{ route('usuarios.index') }}#bitacora-auditoria-logs"
+                       class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white font-bold text-[11px] animate-pulse-badge shadow-sm"
+                       title="Se detectó una alteración manual en el archivo de logs de auditoría">
+                        🚨 Alerta: Bitácora de Logs Alterada
                     </a>
                 @endif
 

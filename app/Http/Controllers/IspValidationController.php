@@ -7,9 +7,21 @@ use App\Services\AuditLogService;
 use App\Services\RutValidator;
 use App\Services\SaleService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use RuntimeException;
 
+/**
+ * ============================================================================
+ * CONTROLADOR DE FISCALIZACIÓN SANITARIA ISP: IspValidationController
+ * ============================================================================
+ * Gestiona la Bandeja del Químico Farmacéutico (Director Técnico) para el control
+ * de psicotrópicos y estupefacientes (D.S. N° 404/405 MINSAL):
+ * - BLOQUE 1 (index, listPending): Bandeja de solicitudes pendientes e historial del Libro ISP.
+ * - BLOQUE 2 (authorizePrescription): Valida RUN paciente/médico (Módulo 11) y el PIN
+ *   criptográfico del Q.F., descuenta stock FEFO, emite la boleta y sella con SHA-256.
+ * - BLOQUE 3 (rejectPrescription): Rechaza sanitariamente una receta dejando constancia del motivo.
+ */
 class IspValidationController extends Controller
 {
     public function __construct(
@@ -75,6 +87,15 @@ class IspValidationController extends Controller
             abort(403, 'Solo el Químico Farmacéutico titular o delegado puede autorizar recetas retenidas.');
         }
 
+        if (! RutValidator::validate($data['rut_paciente']) || ! RutValidator::validate($data['rut_medico'])) {
+            $msg = 'El RUN del paciente o del médico prescriptor no cumple con la validación Módulo 11.';
+            if ($request->expectsJson()) {
+                return response()->json(['error' => $msg], 422);
+            }
+
+            return back()->withInput()->with('error', $msg);
+        }
+
         if (! $user->pin_qf || ! Hash::check($data['pin_qf'], $user->pin_qf)) {
             $this->auditLogService->recordSecurityEvent('FIRMA_QF_PIN_INVALIDO', [
                 'id_registro' => $idRegistro,
@@ -88,37 +109,43 @@ class IspValidationController extends Controller
             return back()->with('error', 'PIN criptográfico inválido. Transacción bloqueada y reportada a auditoría.');
         }
 
-        $registro = IspLog::with(['medicamento', 'vendedor'])->findOrFail($idRegistro);
-        if ($registro->estado !== 'PENDIENTE') {
-            return back()->with('error', 'Esta solicitud ya fue procesada anteriormente.');
-        }
-
-        $registro->update([
-            'rut_paciente' => RutValidator::format($data['rut_paciente']),
-            'rut_medico' => RutValidator::format($data['rut_medico']),
-            'folio_receta' => strtoupper(trim($data['folio_receta'])),
-            'id_qf_autorizador' => $user->id_usuario,
-            'estado' => 'AUTORIZADO',
-            'fecha_autorizacion' => now(),
-        ]);
-
         try {
-            $vendedor = $registro->vendedor ?? $user;
-            $venta = $this->saleService->executeTransaction(
-                [
-                    [
-                        'id_medicamento' => $registro->id_medicamento,
-                        'cantidad' => $registro->cantidad ?: 1,
-                    ],
-                ],
-                $vendedor,
-                null,
-                [
-                    'id_registro' => $registro->id_registro,
-                ]
-            );
+            [$venta, $registro] = DB::transaction(function () use ($idRegistro, $data, $user) {
+                $registro = IspLog::with(['medicamento', 'vendedor'])
+                    ->where('id_registro', $idRegistro)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            $registro->refresh();
+                if ($registro->estado !== 'PENDIENTE') {
+                    throw new RuntimeException('Esta solicitud ya fue procesada anteriormente.', 409);
+                }
+
+                $registro->update([
+                    'rut_paciente' => RutValidator::format($data['rut_paciente']),
+                    'rut_medico' => RutValidator::format($data['rut_medico']),
+                    'folio_receta' => strtoupper(trim($data['folio_receta'])),
+                    'id_qf_autorizador' => $user->id_usuario,
+                    'estado' => 'AUTORIZADO',
+                    'fecha_autorizacion' => now(),
+                ]);
+
+                $vendedor = $registro->vendedor ?? $user;
+                $venta = $this->saleService->executeTransaction(
+                    [
+                        [
+                            'id_medicamento' => $registro->id_medicamento,
+                            'cantidad' => $registro->cantidad ?: 1,
+                        ],
+                    ],
+                    $vendedor,
+                    null,
+                    [
+                        'id_registro' => $registro->id_registro,
+                    ]
+                );
+
+                return [$venta, $registro->fresh()];
+            });
 
             if ($request->expectsJson()) {
                 return response()->json([
@@ -143,11 +170,15 @@ class IspValidationController extends Controller
 
     public function rejectPrescription(Request $request, int $idRegistro)
     {
+        $user = $request->user();
+        if (! $user || $user->role !== 'quimico_farmaceutico') {
+            abort(403, 'Solo el Químico Farmacéutico titular o delegado puede rechazar recetas retenidas.');
+        }
+
         $data = $request->validate([
             'motivo_rechazo' => ['required', 'string', 'min:4', 'max:120'],
         ]);
 
-        $user = $request->user();
         $registro = IspLog::with('medicamento')->findOrFail($idRegistro);
 
         $registro->update([

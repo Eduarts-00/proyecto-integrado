@@ -765,4 +765,165 @@ class ExampleTest extends TestCase
         ]);
         $vendPost->assertStatus(403);
     }
+
+    /**
+     * Hardening de Ciberseguridad:
+     * 1. Encadenamiento criptográfico real SHA-256 (previous_hash) verificable en AuditLogService.
+     * 2. Separación estricta de funciones (SoD): el Administrador no puede rechazar recetas retenidas (403).
+     * 3. Validación Módulo 11 de RUN paciente/médico en recetas retenidas ISP (rechaza RUN falso con 422).
+     * 4. El modal de autorización Q.F. en POS no prellena el PIN secreto en el DOM HTML.
+     */
+    public function test_hardening_ciberseguridad_hash_chain_sod_rut_y_pin_no_expuesto(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $admin = User::where('rut', '10.111.222-3')->firstOrFail();
+        $qf = User::where('rut', '11.222.333-4')->firstOrFail();
+        $vendedor = User::where('rut', '12.345.678-5')->firstOrFail();
+        $pendiente = IspLog::where('folio_receta', 'REC-2026-8841')->firstOrFail();
+
+        // 1. El POS no debe exponer el PIN Q.F. prellenado en el HTML ni omitir cabeceras OWASP
+        $posResp = $this->actingAs($vendedor)->get(route('pos.index'));
+        $posResp->assertStatus(200);
+        $posResp->assertDontSee('value="4421"', false);
+        $posResp->assertHeader('X-Content-Type-Options', 'nosniff');
+        $posResp->assertHeader('X-Frame-Options', 'SAMEORIGIN');
+        $posResp->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+        // 2. Separación de funciones (SoD): Administrador no puede rechazar recetas retenidas (exclusivo Q.F.)
+        $adminReject = $this->actingAs($admin)->post(route('autorizaciones.reject', $pendiente->id_registro), [
+            'motivo_rechazo' => 'Intento no autorizado por Administrador',
+        ]);
+        $adminReject->assertStatus(403);
+
+        // 3. Validación Módulo 11: rechaza RUN inválido en autorización de receta retenida
+        $badRutResp = $this->actingAs($qf)->postJson(route('autorizaciones.approve', $pendiente->id_registro), [
+            'rut_paciente' => '12.345.678-0',
+            'rut_medico' => '09.876.543-2',
+            'folio_receta' => 'REC-2026-8841',
+            'pin_qf' => '4421',
+        ]);
+        $badRutResp->assertStatus(422);
+
+        // 4. Encadenamiento criptográfico SHA-256 (previous_hash) intacto tras múltiples eventos
+        $auditService = app(AuditLogService::class);
+        $auditService->recordSecurityEvent('TEST_EVENTO_CADENA_1', ['modulo' => 'POS'], $vendedor);
+        $auditService->recordSecurityEvent('TEST_EVENTO_CADENA_2', ['modulo' => 'ISP'], $qf);
+
+        $logs = $auditService->getLogs();
+        $this->assertGreaterThanOrEqual(3, count($logs));
+        $this->assertEquals($logs[1]['hash_bloque'], $logs[0]['previous_hash']);
+        $this->assertTrue($auditService->verifyChainIntegrity());
+    }
+
+    /**
+     * Perfil de Usuario y Cambio de Contraseña Personal:
+     * 1. Todos los roles autenticados pueden acceder a su perfil (/perfil).
+     * 2. El cambio de contraseña exige validar la contraseña actual; si es incorrecta se rechaza y audita.
+     * 3. Si la contraseña actual es correcta, se actualiza el hash Bcrypt, se audita en los logs y permite iniciar sesión.
+     * 4. El usuario también puede actualizar sus datos de perfil y su PIN de acceso rápido.
+     */
+    public function test_perfil_de_usuario_y_cambio_de_contrasena_personal(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $vendedor = User::where('rut', '12.345.678-5')->firstOrFail();
+
+        // 1. Acceso a la vista de Mi Perfil
+        $profileResp = $this->actingAs($vendedor)->get(route('perfil.index'));
+        $profileResp->assertStatus(200);
+        $profileResp->assertSee('Mi Perfil Institucional y Seguridad de Cuenta');
+        $profileResp->assertSee('Cambiar mi Contraseña de Acceso');
+
+        // 2. Intento de cambio de contraseña con contraseña actual errónea -> rechazado
+        $badPassResp = $this->actingAs($vendedor)
+            ->from(route('perfil.index'))
+            ->put(route('perfil.password'), [
+                'current_password' => 'ClaveIncorrecta999',
+                'password' => 'NuevaClaveSegura2026',
+                'password_confirmation' => 'NuevaClaveSegura2026',
+            ]);
+        $badPassResp->assertRedirect(route('perfil.index'));
+        $badPassResp->assertSessionHasErrors('current_password');
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('Password123!', $vendedor->fresh()->password_hash));
+
+        // 3. Cambio de contraseña exitoso con contraseña actual válida
+        $okPassResp = $this->actingAs($vendedor)
+            ->from(route('perfil.index'))
+            ->put(route('perfil.password'), [
+                'current_password' => 'Password123!',
+                'password' => 'NuevaClaveSegura2026',
+                'password_confirmation' => 'NuevaClaveSegura2026',
+            ]);
+        $okPassResp->assertRedirect(route('perfil.index'));
+        $okPassResp->assertSessionHas('success');
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('NuevaClaveSegura2026', $vendedor->fresh()->password_hash));
+
+        // 4. Actualización de datos de perfil propio
+        $updateProfileResp = $this->actingAs($vendedor)
+            ->put(route('perfil.update'), [
+                'nombre_completo' => 'Ana Torres Actualizada',
+                'email' => 'ana.torres.perfil@farmanet.cl',
+                'pin_acceso' => '4321',
+            ]);
+        $updateProfileResp->assertRedirect(route('perfil.index'));
+        $this->assertEquals('Ana Torres Actualizada', $vendedor->fresh()->nombre_completo);
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('4321', $vendedor->fresh()->pin_acceso));
+
+        // 5. Verificar que el cambio de contraseña quedó registrado en los logs de auditoría
+        $logs = app(AuditLogService::class)->getFilteredLogs(['categoria' => 'modificaciones']);
+        $eventos = array_column($logs, 'evento');
+        $this->assertContains('CAMBIO_CONTRASENA_PERFIL', $eventos);
+        $this->assertContains('ACTUALIZACION_PERFIL_PROPIO', $eventos);
+    }
+
+    /**
+     * Exportación y Filtrado de Logs de Auditoría (Inicios de Sesión y Modificaciones):
+     * Verifica la extracción de logs en formatos Excel (.xlsx con hojas de Bitácora General,
+     * Inicios de Sesión y Modificaciones), CSV (.csv), Acta PDF y JSON forense.
+     */
+    public function test_exportacion_y_filtrado_de_logs_auditoria_sesiones_y_modificaciones(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $admin = User::where('rut', '10.111.222-3')->firstOrFail();
+        $vendedor = User::where('rut', '12.345.678-5')->firstOrFail();
+
+        // 1. Vendedor no puede exportar la bitácora global de logs (403 Forbidden)
+        $forbiddenResp = $this->actingAs($vendedor)->get(route('usuarios.logs.export.excel'));
+        $forbiddenResp->assertStatus(403);
+
+        // 2. Administrador exporta los logs en Excel (.xlsx) con las 3 hojas (General, Inicios de Sesión, Modificaciones)
+        $excelResp = $this->actingAs($admin)->get(route('usuarios.logs.export.excel'));
+        $excelResp->assertStatus(200);
+        $excelResp->assertHeader(
+            'content-type',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+
+        $file = $excelResp->baseResponse->getFile();
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($file->getPathname()) === true);
+        $workbookXml = $zip->getFromName('xl/workbook.xml');
+        $this->assertStringContainsString('1. Bitácora General Logs', $workbookXml);
+        $this->assertStringContainsString('2. Inicios de Sesión', $workbookXml);
+        $this->assertStringContainsString('3. Modificaciones Sistema', $workbookXml);
+        $zip->close();
+
+        // 3. Exportación de logs en CSV, PDF y JSON
+        $csvResp = $this->actingAs($admin)->get(route('usuarios.logs.export.csv', ['categoria' => 'sesiones']));
+        $csvResp->assertStatus(200);
+        $this->assertStringContainsString('LOGIN EXITOSO', $csvResp->streamedContent());
+
+        $pdfResp = $this->actingAs($admin)->get(route('usuarios.logs.export.pdf', ['categoria' => 'modificaciones']));
+        $pdfResp->assertStatus(200);
+        $pdfResp->assertSee('Reporte de Logs, Inicios de Sesión y Modificaciones');
+
+        $jsonResp = $this->actingAs($admin)->get(route('usuarios.logs.export.json'));
+        $jsonResp->assertStatus(200);
+        $decodedJson = json_decode($jsonResp->streamedContent(), true);
+        $this->assertIsArray($decodedJson);
+        $this->assertTrue($decodedJson['integridad_cadena_sha256']);
+        $this->assertNotEmpty($decodedJson['registros']);
+    }
 }

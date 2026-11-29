@@ -10,6 +10,17 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
 
+/**
+ * ============================================================================
+ * CONTROLADOR DE AUTENTICACIÓN: AuthController
+ * ============================================================================
+ * Gestiona el ciclo de vida de la sesión de los funcionarios:
+ * - BLOQUE 1 (showLogin): Renderiza el acceso institucional y la nómina de cambio rápido.
+ * - BLOQUE 2 (login): Autenticación formal por RUN/Correo y Contraseña (Bcrypt).
+ * - BLOQUE 3 (quickLogin): Cambio rápido de operador en terminal validado con PIN de 4 dígitos.
+ * - BLOQUE 4 (validateMFA): Verificación de PIN criptográfico del Químico Farmacéutico.
+ * - BLOQUE 5 (logout / redirectByRole): Cierre seguro de sesión y enrutamiento por cargo.
+ */
 class AuthController extends Controller
 {
     public function __construct(private readonly AuditLogService $auditLogService) {}

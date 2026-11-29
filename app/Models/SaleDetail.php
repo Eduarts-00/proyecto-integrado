@@ -7,10 +7,18 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
+/**
+ * ============================================================================
+ * MODELO ELOQUENT: SaleDetail (Tabla 'detalle_venta')
+ * ============================================================================
+ * Representa cada línea individual de una boleta, vinculando la venta con el
+ * medicamento exacto y el lote físico FEFO del cual se descontó el stock.
+ */
 class SaleDetail extends Model
 {
     use HasFactory;
 
+    // BLOQUE 1: Configuración de tabla y atributos de línea de venta
     protected $table = 'detalle_venta';
     protected $primaryKey = 'id_detalle';
 
@@ -34,6 +42,7 @@ class SaleDetail extends Model
         ];
     }
 
+    // BLOQUE 2: Relaciones de trazabilidad (Boleta -> Lote FEFO -> Medicamento -> Registro ISP)
     public function venta(): BelongsTo
     {
         return $this->belongsTo(Sale::class, 'id_venta', 'id_venta');
