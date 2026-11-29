@@ -71,6 +71,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/comprobantes/{venta}', [ReceiptController::class, 'show'])->whereNumber('venta')
             ->middleware('signed')
             ->name('comprobantes.show');
+        Route::post('/comprobantes/{venta}/correo', [ReceiptController::class, 'sendEmail'])->whereNumber('venta')
+            ->middleware(['signed', 'throttle:6,1,receipt-email:'])
+            ->name('comprobantes.email');
         Route::post('/pos/add', [SaleController::class, 'addItem'])->middleware('throttle:60,1')->name('pos.add');
         Route::patch('/pos/item/{idMedicamento}', [SaleController::class, 'updateItemQuantity'])->whereNumber('idMedicamento')->name('pos.update_qty');
         Route::delete('/pos/remove/{idMedicamento}', [SaleController::class, 'removeItem'])->whereNumber('idMedicamento')->name('pos.remove');

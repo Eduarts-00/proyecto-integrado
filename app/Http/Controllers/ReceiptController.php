@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\ReceiptMail;
 use App\Models\Sale;
 use App\Services\AuditLogService;
 use App\Services\ExcelExportService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Mail;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 /**
  * ============================================================================
@@ -34,6 +38,53 @@ class ReceiptController extends Controller
     // BLOQUE 2: Visualización e impresión térmica (58 mm / 80 mm) de un comprobante con protección Anti-IDOR
     public function show(Request $request, int $venta, AuditLogService $auditLogService)
     {
+        return view('comprobantes.show', [
+            'sale' => $this->receipt($request, $venta, $auditLogService),
+            'paper' => $request->query('papel') === '58' ? 58 : 80,
+            'emailEnabled' => $this->emailEnabled(),
+        ]);
+    }
+
+    public function sendEmail(Request $request, int $venta, AuditLogService $auditLogService): RedirectResponse
+    {
+        $sale = $this->receipt($request, $venta, $auditLogService);
+        $paper = $request->query('papel') === '58' ? 58 : 80;
+        $redirect = redirect()->to($sale->urlComprobante($paper));
+
+        if (! $this->emailEnabled()) {
+            return $redirect->with('receipt_email_error', 'Configura un proveedor de correo para enviar el comprobante.');
+        }
+
+        $data = $request->validateWithBag('receiptEmail', [
+            'email' => ['required', 'email:rfc', 'max:254'],
+        ], [
+            'email.required' => 'Indica el correo del destinatario.',
+            'email.email' => 'Ingresa un correo electrónico válido.',
+            'email.max' => 'El correo no puede superar los 254 caracteres.',
+        ]);
+
+        try {
+            Mail::to($data['email'])->send(new ReceiptMail($sale));
+        } catch (TransportExceptionInterface) {
+            return $redirect->with('receipt_email_error', 'No se pudo enviar el comprobante. Revisa la configuración del correo o inténtalo nuevamente.');
+        }
+
+        $auditLogService->recordSecurityEvent('COMPROBANTE_ENVIADO_CORREO', [
+            'id_venta' => $sale->getKey(),
+        ], $request->user());
+
+        return $redirect->with('receipt_email_success', 'Comprobante enviado por correo.');
+    }
+
+    private function emailEnabled(): bool
+    {
+        $transport = config('mail.mailers.'.config('mail.default').'.transport');
+
+        return in_array($transport, ['smtp', 'ses', 'postmark', 'sendmail'], true);
+    }
+
+    private function receipt(Request $request, int $venta, AuditLogService $auditLogService): Sale
+    {
         $sale = $this->sales($request, [])->with('detalles.medicamento')->find($venta);
 
         if (! $sale) {
@@ -49,10 +100,7 @@ class ReceiptController extends Controller
             abort(404);
         }
 
-        return view('comprobantes.show', [
-            'sale' => $sale,
-            'paper' => $request->query('papel') === '58' ? 58 : 80,
-        ]);
+        return $sale;
     }
 
     // BLOQUE 3: Exportación a Excel (.xlsx) del historial de comprobantes

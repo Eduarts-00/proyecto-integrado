@@ -441,6 +441,9 @@
                                         <div>
                                             <div class="font-bold {{ $med->activo ? 'text-slate-900' : 'text-slate-400 line-through' }}">{{ $med->nombre_comercial }}</div>
                                             <div class="text-[11px] text-slate-500">{{ $med->principio_activo }}</div>
+                                            @if(str_contains($foto ?? '', '-referencial.webp?'))
+                                                <div class="text-[10px] text-slate-600">Envase referencial</div>
+                                            @endif
                                         </div>
                                     </div>
                                 </td>
@@ -746,6 +749,9 @@
                                         @endif
                                         <div>
                                             <div class="font-bold">{{ $medLote?->nombre_comercial }}</div>
+                                            @if(str_contains($fotoLote ?? '', '-referencial.webp?'))
+                                                <div class="text-[10px] text-slate-600">Envase referencial</div>
+                                            @endif
                                             <div class="text-[11px] text-slate-400 font-normal">
                                                 {{ $medLote?->principio_activo }}
                                                 @if($medLote?->codigo_barras)

@@ -166,6 +166,9 @@
                                         <img src="{{ $foto }}" alt="" width="68" height="68" loading="lazy" decoding="async"
                                              class="w-[68px] h-[68px] rounded-lg border border-slate-200 bg-white object-contain">
                                     </a>
+                                    @if(str_contains($foto, '-referencial.webp?'))
+                                        <small class="max-w-[68px] text-center text-[10px] leading-tight text-slate-600">Envase referencial</small>
+                                    @endif
                                 @else
                                     <span class="flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-[10px] text-slate-500">Sin foto</span>
                                 @endif

@@ -39,6 +39,17 @@ class FarmanetSoundFeedbackTest extends TestCase
             ->assertSessionHas('ui_chime', 'login');
     }
 
+    public function test_the_welcome_opens_the_login_form_even_when_a_seller_session_exists(): void
+    {
+        $this->seed();
+        $seller = User::where('email', 'ana.torres@farmanet.cl')->firstOrFail();
+
+        $this->actingAs($seller)->get('/')->assertRedirect(route('login'));
+        $this->get(route('login'))->assertOk()->assertSee('id="farmanet-intro"', false)
+            ->assertSee('id="login-input-rut"', false);
+        $this->get(route('pos.index'))->assertOk()->assertDontSee('id="farmanet-intro"', false);
+    }
+
     public function test_the_checkout_chime_is_sent_only_after_a_sale_is_recorded(): void
     {
         $this->seed();

@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Mail\ReceiptMail;
 use App\Models\HealthAgreement;
 use App\Models\Medication;
 use App\Models\Sale;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -110,6 +113,41 @@ class ReceiptsAndCareTest extends TestCase
         $this->get($other->urlComprobante())->assertOk()->assertSee($other->folio_documento);
         $this->get(route('comprobantes.show', $other))->assertForbidden();
         $this->get($alteredUrl)->assertForbidden();
+    }
+
+    public function test_receipt_email_requires_a_valid_address_and_an_authorized_signed_request(): void
+    {
+        $this->seed();
+        Mail::fake();
+        $sale = Sale::firstOrFail();
+        $seller = $sale->usuario;
+        $other = User::where('email', 'carlos.vega@farmanet.cl')->firstOrFail();
+        $recipient = 'cliente@example.test';
+        $sendUrl = URL::signedRoute('comprobantes.email', ['venta' => $sale, 'papel' => 58]);
+
+        config(['mail.default' => 'log']);
+        $this->actingAs($seller)->get($sale->urlComprobante())->assertOk()
+            ->assertSee('El envío está pendiente de configurar un proveedor de correo.');
+        $this->post($sendUrl, ['email' => $recipient])->assertSessionHas('receipt_email_error');
+        Mail::assertNothingSent();
+
+        config(['mail.default' => 'smtp']);
+        $this->get($sale->urlComprobante(58))->assertOk()
+            ->assertSee('Correo del destinatario')->assertSee($sendUrl);
+        $this->actingAs($other)->postJson($sendUrl, ['email' => $recipient])->assertNotFound();
+        $this->actingAs($seller)->post(route('comprobantes.email', $sale), ['email' => $recipient])->assertForbidden();
+        $this->from($sale->urlComprobante(58))->post($sendUrl, ['email' => 'incorrecto'])
+            ->assertSessionHasErrors('email', null, 'receiptEmail');
+        Mail::assertNothingSent();
+
+        $this->post($sendUrl, ['email' => $recipient])->assertRedirect($sale->urlComprobante(58))
+            ->assertSessionHas('receipt_email_success');
+
+        Mail::assertSent(ReceiptMail::class, fn (ReceiptMail $message) =>
+            $message->hasTo($recipient)
+            && str_contains($message->render(), $sale->folio_documento)
+            && str_contains($message->render(), 'Comprobante interno sin validez tributaria.')
+        );
     }
 
     public function test_configured_https_redirect_uses_the_application_host_and_trusts_only_the_configured_proxy(): void

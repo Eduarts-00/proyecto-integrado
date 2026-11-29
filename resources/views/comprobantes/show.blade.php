@@ -11,6 +11,15 @@
         .actions a, .actions button { display: inline-block; border-radius: 6px; border: 1px solid #cbd5e1; padding: .45rem .7rem; color: #1e3a8a; background: white; font: inherit; font-weight: 650; text-decoration: none; }
         .actions [aria-current], .actions button { background: #1e40af; border-color: #1e40af; color: white; cursor: pointer; }
         .receipt { width: min(100% - 2rem, 39rem); margin: 0 auto 2rem; padding: 1.5rem; background: white; border-radius: 8px; }
+        .receipt-email { width: min(100% - 2rem, 39rem); margin: 0 auto 1rem; padding: .8rem 1rem; background: white; border: 1px solid #cbd5e1; border-radius: 8px; }
+        .receipt-email summary { cursor: pointer; color: #1e3a8a; font-weight: 650; }
+        .receipt-email form { margin-top: .7rem; }
+        .receipt-email label { display: block; font-weight: 650; }
+        .receipt-email-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .25rem; }
+        .receipt-email input { flex: 1 1 13rem; min-width: 0; padding: .45rem .6rem; border: 1px solid #94a3b8; border-radius: 6px; font: inherit; }
+        .receipt-email button { padding: .45rem .75rem; border: 1px solid #1e40af; border-radius: 6px; background: #1e40af; color: white; font: inherit; font-weight: 650; cursor: pointer; }
+        .receipt-email-success { color: #166534; }
+        .receipt-email-error { color: #991b1b; }
         header, footer { text-align: center; }
         h1 { margin: .25rem 0; font-size: 1.3rem; }
         p { margin: .2rem 0; overflow-wrap: anywhere; }
@@ -26,7 +35,7 @@
         @media print {
             @page { size: auto; margin: 2mm; }
             body { color: #000; background: white; font: {{ $paper === 58 ? '9.5' : '11' }}px/1.3 Arial, sans-serif; }
-            .actions { display: none; }
+            .actions, .receipt-email { display: none; }
             .receipt { width: {{ $paper === 58 ? '50' : '72' }}mm; max-width: 100%; margin: 0 auto; padding: 0; }
             h1 { font-size: 1.18em; }
             tr, section, footer { break-inside: avoid; }
@@ -44,44 +53,34 @@
         <button type="button" onclick="window.print()">Imprimir / Guardar PDF</button>
     </nav>
 
-    <main class="receipt">
-        <header>
-            <strong>FarmaNet Pro</strong>
-            <h1>{{ $sale->nombre_documento }} {{ $sale->folio_documento }}</h1>
-            <p>{{ $sale->fecha_venta->format('d-m-Y H:i') }} · {{ $sale->estado }}</p>
-            <p>Operador {{ $sale->usuario?->nombre_completo ?? '—' }}</p>
-        </header>
-        @if($recipient = $sale->receptor_documento)
-            <section aria-label="Datos del receptor">
-                <strong>{{ $recipient['razon_social'] }}</strong>
-                <p>RUT {{ $recipient['rut'] }}</p>
-                <p>{{ $recipient['giro'] }}</p>
-                <p>{{ $recipient['direccion'] }} · {{ $recipient['comuna'] }}</p>
-            </section>
+    <details class="receipt-email" @if(session('receipt_email_success') || session('receipt_email_error') || $errors->receiptEmail->any()) open @endif>
+        <summary>Enviar por correo</summary>
+        @if(session('receipt_email_success'))
+            <p class="receipt-email-success" role="status">{{ session('receipt_email_success') }}</p>
+        @endif
+        @if(session('receipt_email_error'))
+            <p class="receipt-email-error" role="alert">{{ session('receipt_email_error') }}</p>
         @endif
 
-        <table aria-label="Detalle de la venta">
-            <thead><tr><th scope="col">Producto</th><th scope="col">Cant.</th><th scope="col">Importe</th></tr></thead>
-            <tbody>
-                @forelse($sale->detalles as $line)
-                    <tr>
-                        <td>{{ $line->nombre_producto ?? $line->medicamento?->nombre_comercial ?? 'Producto ' . $line->id_medicamento }}
-                            <small class="product-code">{{ $line->codigo_producto ?? $line->medicamento?->codigo_barras }}</small>
-                        </td>
-                        <td>{{ $line->cantidad }}</td>
-                        <td>${{ number_format($line->subtotal_linea, 0, ',', '.') }}</td>
-                    </tr>
-                @empty
-                    <tr><td colspan="3">El registro histórico solo contiene los totales.</td></tr>
-                @endforelse
-            </tbody>
-            <tfoot>
-                <tr><td colspan="2">Subtotal</td><td>${{ number_format($sale->subtotal, 0, ',', '.') }}</td></tr>
-                <tr><td colspan="2">Descuento</td><td>−${{ number_format($sale->descuento_total, 0, ',', '.') }}</td></tr>
-                <tr><td colspan="2">IVA incluido</td><td>${{ number_format($sale->iva, 0, ',', '.') }}</td></tr>
-                <tr><th scope="row" colspan="2">Total</th><td><strong>${{ number_format($sale->total, 0, ',', '.') }}</strong></td></tr>
-            </tfoot>
-        </table>
+        @if($emailEnabled)
+            <form method="post" action="{{ URL::signedRoute('comprobantes.email', ['venta' => $sale, 'papel' => $paper]) }}">
+                @csrf
+                <label for="receipt-email-address">Correo del destinatario</label>
+                <div class="receipt-email-controls">
+                    <input id="receipt-email-address" name="email" type="email" autocomplete="off" maxlength="254" required>
+                    <button type="submit">Enviar comprobante</button>
+                </div>
+                @error('email', 'receiptEmail')
+                    <p class="receipt-email-error" role="alert">{{ $message }}</p>
+                @enderror
+            </form>
+        @else
+            <p>El envío está pendiente de configurar un proveedor de correo.</p>
+        @endif
+    </details>
+
+    <main class="receipt">
+        @include('comprobantes.detalle')
 
         <footer>
             <div class="barcode"><x-receipt-barcode :folio="$sale->folio_documento" /></div>

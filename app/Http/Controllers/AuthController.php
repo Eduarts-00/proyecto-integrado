@@ -25,12 +25,8 @@ class AuthController extends Controller
 {
     public function __construct(private readonly AuditLogService $auditLogService) {}
 
-    public function showLogin(): View|RedirectResponse
+    public function showLogin(): View
     {
-        if (Auth::check()) {
-            return $this->redirectByRole(Auth::user());
-        }
-
         $quickAccessUsers = User::with('rol')
             ->where('activo', true)
             ->where('acceso_rapido', true)
@@ -68,6 +64,10 @@ class AuthController extends Controller
             return back()->withErrors([
                 'rut' => 'Credenciales institucionales inválidas o cuenta inactiva.',
             ])->onlyInput('rut');
+        }
+
+        if (Auth::check() && Auth::id() !== $user->getAuthIdentifier()) {
+            $request->session()->invalidate();
         }
 
         Auth::login($user);

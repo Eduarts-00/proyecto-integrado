@@ -6,11 +6,13 @@
     max-width: none;
     max-height: none;
     margin: 0;
-    padding: 1rem;
+    padding: 1.5rem;
     border: 0;
-    box-sizing: border-box;
-    background: #f4f6f9;
-    color: #0f172a;
+    color: white;
+    background:
+        radial-gradient(ellipse at 50% 38%, #233e74 0%, transparent 58%),
+        #0f172a;
+    text-align: center;
 }
 
 .farmanet-intro[open] {
@@ -19,89 +21,65 @@
 }
 
 .farmanet-intro::backdrop {
-    background: #f4f6f9;
+    background: #0f172a;
 }
 
 .farmanet-intro-content {
-    width: min(100%, 28rem);
-    box-sizing: border-box;
-    overflow: hidden;
-    border: 1px solid #dbe2ed;
-    border-radius: 1rem;
-    background: #fff;
-    animation: farmanet-intro-appear 220ms ease-out both;
-}
-
-.farmanet-intro-brand {
-    display: flex;
-    align-items: center;
-    gap: clamp(.75rem, 4vw, 1.25rem);
-    padding: clamp(1rem, 5vw, 2.5rem);
-}
-
-.farmanet-intro-mark {
     display: grid;
-    flex: none;
-    place-items: center;
-    width: clamp(2.75rem, 11vw, 4rem);
-    aspect-ratio: 1;
-    border-radius: .75rem;
-    background: #1e40af;
-    color: #fff;
-    font-size: clamp(1.25rem, 5vw, 1.75rem);
-    font-weight: 750;
-    letter-spacing: -.045em;
+    justify-items: center;
+    gap: 1.25rem;
+    animation: farmanet-intro-appear 340ms ease-out both;
 }
-
-.farmanet-intro h2 {
-    margin: 0;
-    font-size: clamp(1.45rem, 5.5vw, 2.35rem);
-    font-weight: 750;
-    letter-spacing: -.05em;
-    line-height: 1.1;
-}
-
-.farmanet-intro h2 span { color: #1e40af; }
-
-.farmanet-intro p {
-    margin: .375rem 0 0;
-    color: #475569;
-    font-size: clamp(.8rem, 3vw, .9375rem);
-    line-height: 1.4;
-}
-
-.farmanet-intro-action {
-    display: flex;
-    justify-content: flex-end;
-    padding: .875rem clamp(1rem, 5vw, 2.5rem);
-    border-top: 1px solid #e2e8f0;
-    background: #f8fafc;
-}
-
-.farmanet-intro-action button {
-    min-height: 2.75rem;
-    padding: .625rem 1.125rem;
-    border: 1px solid transparent;
-    border-radius: .5rem;
-    background: #1e40af;
-    color: #fff;
-    font: inherit;
-    font-size: .875rem;
-    font-weight: 650;
-    cursor: pointer;
-}
-
-.farmanet-intro-action button:hover { background: #1e3a8a; }
-.farmanet-intro-action button:disabled { cursor: wait; }
 
 @keyframes farmanet-intro-appear {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
+    from { opacity: 0; transform: translateY(8px) scale(.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .farmanet-intro-content { animation: none; }
 }
+
+.farmanet-intro-mark {
+    display: grid;
+    place-items: center;
+    width: 5.75rem;
+    height: 5.75rem;
+    border: 1px solid #6ba2fa;
+    border-radius: 1.6rem;
+    background: linear-gradient(145deg, #244fb0 0%, #172e65 100%);
+    box-shadow: 0 0 0 7px #5596f217, 0 16px 42px #08102570;
+    font-size: 2.9rem;
+    font-weight: 800;
+    letter-spacing: -.09em;
+    padding-right: .1em;
+}
+
+.farmanet-intro h2 {
+    margin: 0;
+    font-size: clamp(2rem, 7vw, 3.5rem);
+    font-weight: 800;
+    line-height: 1.12;
+    letter-spacing: -.055em;
+}
+
+.farmanet-intro h2 span { color: #9fc0ff; }
+
+.farmanet-intro-action button {
+    min-height: 2.75rem;
+    padding: .6rem 1.15rem;
+    border: 1px solid #a7c5fe;
+    border-radius: .6rem;
+    background: #e1edff;
+    color: #162d57;
+    font: inherit;
+    font-size: .875rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.farmanet-intro-action button:hover { background: #fff; }
+.farmanet-intro-action button:disabled { cursor: wait; }
 
 .farmanet-sound-toggle {
     display: inline-flex;

@@ -384,6 +384,6 @@
             }
         });
     </script>
-    <x-farmanet-feedback />
+    <x-farmanet-feedback :show-intro="true" />
 </body>
 </html>

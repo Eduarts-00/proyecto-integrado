@@ -5,7 +5,7 @@
     const toggles = document.querySelectorAll('[data-farmanet-sound-toggle]');
     const preferenceKey = 'farmanet:sound-muted';
     const introKey = 'farmanet:intro-shown';
-    const introVersion = '2';
+    const introVersion = '3';
     const introDuration = 1100;
     const confirmation = ['login', 'sale'].includes(audio.dataset.event) ? audio.dataset.event : null;
 
@@ -67,7 +67,7 @@
         // Play the welcome even when session storage is unavailable.
     }
 
-    if (introSeen || typeof intro.showModal !== 'function') {
+    if (introSeen || typeof intro?.showModal !== 'function') {
         playConfirmation();
         return;
     }

@@ -51,15 +51,23 @@ php artisan serve
 
 Acceder en el navegador a: `http://127.0.0.1:8000`
 
-Para actualizar una instalación existente, ejecuta `php artisan migrate`. La actualización añade el catálogo de belleza y cuidado y habilita la emisión de comprobantes sin reiniciar la base de datos.
+Para actualizar una instalación existente, ejecuta `php artisan migrate` y luego `php artisan db:seed --class=PersonalCareSeeder` para cargar la ampliación del catálogo de demostración. El semillero agrega los productos que faltan y conserva las ventas y existencias registradas.
 
 ## Catálogo y comprobantes
 
 - En **Punto de Venta → Belleza y cuidado** puedes filtrar shampoo, acondicionador, cuidado infantil, higiene, cuidado facial y corporal, maquillaje y protección solar. El surtido se basa en las categorías de Cruz Verde y Salcobrand. Los códigos EAN, precios y existencias del surtido agregado son de demostración.
-- El catálogo muestra fotos de envases publicadas por farmacias y fabricantes. Si falta una coincidencia verificable, la ficha muestra **Sin foto**. El origen de cada imagen está en el [registro de fuentes](public/catalogo/fuentes.json).
+- El catálogo muestra fotos de envases publicadas por farmacias y fabricantes. Si falta una coincidencia verificable, la ficha muestra **Sin foto**. Cuando se muestra un envase de otro laboratorio o mercado, la ficha lo identifica como **Envase referencial**. El origen de cada imagen está en el [registro de fuentes](public/catalogo/fuentes.json).
 - Al cobrar, elige **Boleta interna** o **Factura interna**. La factura solicita el RUT y los datos comerciales del receptor. Los comprobantes se mantienen en el historial y tienen un folio `FNP-` que puedes escribir o escanear con un lector USB compatible con Code 39.
 - En **Boletas y facturas** puedes buscar por folio, tipo o fechas, descargar el resultado en Excel y abrir un comprobante. Para imprimir, elige 58 u 80 mm y selecciona la impresora con ese tamaño de papel en el diálogo del navegador. Desde el mismo diálogo puedes guardar como PDF.
 - Los comprobantes son internos y carecen de validez tributaria. La emisión oficial requiere una integración habilitada por el SII.
+
+## Envío de comprobantes por correo
+
+Abre el comprobante y usa **Enviar por correo** para indicar el destinatario. El mensaje incluye el folio, el detalle y los totales. El acceso al envío sigue los permisos del historial.
+
+Para habilitarlo, configura `MAIL_MAILER=smtp` y los valores `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` y `MAIL_FROM_ADDRESS` en el `.env` del servidor. Usa un remitente autorizado en tu proveedor. El puerto 587 usa STARTTLS y el 465 usa TLS implícito. Si la configuración está en caché, ejecuta `php artisan config:clear`. Con el transporte `log`, la pantalla indica que falta configurar el envío.
+
+En **Usuarios → Editar**, el administrador puede guardar el correo real de cada empleado. Los buzones y los alias se crean en el proveedor de correo de la organización.
 
 ## HTTPS en un servidor
 

@@ -19,6 +19,8 @@ class Medication extends Model
 {
     use HasFactory;
 
+    private const PHOTO_SUFFIXES = ['.webp', '.png', '.jpg', '.jpeg', '-referencial.webp'];
+
     public const CARE_CATEGORIES = [
         'Shampoo', 'Acondicionador', 'Cuidado infantil', 'Higiene personal',
         'Cuidado corporal', 'Cuidado facial', 'Maquillaje', 'Protección solar',
@@ -94,8 +96,8 @@ class Medication extends Model
             return null;
         }
 
-        foreach (['webp', 'png', 'jpg', 'jpeg'] as $ext) {
-            $path = 'catalogo/fotos/' . $barcode . '.' . $ext;
+        foreach (self::PHOTO_SUFFIXES as $suffix) {
+            $path = 'catalogo/fotos/' . $barcode . $suffix;
             $fullPath = public_path($path);
             if (is_file($fullPath)) {
                 $mtime = @filemtime($fullPath) ?: time();
@@ -145,8 +147,8 @@ class Medication extends Model
             return;
         }
 
-        foreach (['webp', 'png', 'jpg', 'jpeg'] as $ext) {
-            $fullPath = public_path('catalogo/fotos/' . $barcode . '.' . $ext);
+        foreach (self::PHOTO_SUFFIXES as $suffix) {
+            $fullPath = public_path('catalogo/fotos/' . $barcode . $suffix);
             if (is_file($fullPath)) {
                 @unlink($fullPath);
             }
