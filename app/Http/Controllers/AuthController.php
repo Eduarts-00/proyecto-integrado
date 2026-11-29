@@ -77,7 +77,7 @@ class AuthController extends Controller
             'rol' => $user->role,
         ], $user);
 
-        return $this->redirectByRole($user);
+        return $this->redirectByRole($user)->with('ui_chime', 'login');
     }
 
     /**
@@ -138,6 +138,7 @@ class AuthController extends Controller
         ], $user);
 
         return $this->redirectByRole($user)
+            ->with('ui_chime', 'login')
             ->with('success', "Sesión iniciada como {$user->nombre_completo} ({$user->role_label}).");
     }
 

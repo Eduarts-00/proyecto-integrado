@@ -452,7 +452,8 @@ class SaleController extends Controller
 
             return redirect()->route('pos.index')
                 ->with('success', "{$venta->nombre_documento} {$venta->folio_documento} emitida por $" . number_format($venta->total, 0, ',', '.') . ".")
-                ->with('boleta_emitida', $venta);
+                ->with('boleta_emitida', $venta)
+                ->with('ui_chime', 'sale');
         } catch (RuntimeException $e) {
             $status = in_array($e->getCode(), [401, 403, 409, 422], true) ? $e->getCode() : 422;
 

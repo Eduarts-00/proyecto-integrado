@@ -171,7 +171,7 @@ class IspValidationController extends Controller
             return redirect()->route('autorizaciones.index')->with(
                 'success',
                 "Receta Folio {$registro->folio_receta} autorizada correctamente. Boleta #{$venta->id_venta} emitida y registrada en el Libro Oficial ISP."
-            );
+            )->with('ui_chime', 'sale');
         } catch (RuntimeException $e) {
             if ($request->expectsJson()) {
                 return response()->json(['error' => $e->getMessage()], $e->getCode() ?: 422);

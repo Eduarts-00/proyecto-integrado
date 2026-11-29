@@ -6,6 +6,8 @@
     <title>Iniciar Sesión — FarmaNet Pro</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('css/farmanet-feedback.css') }}">
+    <script src="{{ asset('js/farmanet-feedback.js') }}" defer></script>
     <style>
         body { font-family: 'Inter', sans-serif; }
         @keyframes shake-error {
@@ -65,7 +67,10 @@
     <!-- Panel Derecho: Credenciales -->
     <div class="lg:w-5/12 bg-white p-8 lg:p-14 flex flex-col justify-center">
         <div class="max-w-md w-full mx-auto">
-            <h2 class="text-2xl font-bold text-slate-900">Iniciar Sesión</h2>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-2xl font-bold text-slate-900">Iniciar Sesión</h2>
+                <x-farmanet-sound-toggle />
+            </div>
             <p class="text-xs text-slate-500 mt-1 mb-6">Ingresa tus credenciales institucionales</p>
 
             @if($errors->any())
@@ -379,5 +384,6 @@
             }
         });
     </script>
+    <x-farmanet-feedback />
 </body>
 </html>

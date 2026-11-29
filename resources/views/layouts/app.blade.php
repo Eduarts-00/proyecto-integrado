@@ -9,6 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('css/farmanet-feedback.css') }}">
+    <script src="{{ asset('js/farmanet-feedback.js') }}" defer></script>
     <style>
         body { font-family: 'Inter', sans-serif; background-color: #F8FAFC; color: #0F172A; }
         .font-mono-code { font-family: 'JetBrains Mono', monospace; }
@@ -346,6 +348,8 @@
                         🚨 Alerta: Bitácora de Logs Alterada
                     </a>
                 @endif
+
+                <x-farmanet-sound-toggle />
 
                 <form action="{{ route('logout') }}" method="POST" class="inline">
                     @csrf
@@ -1351,5 +1355,6 @@
             });
         }
     </script>
+    <x-farmanet-feedback />
 </body>
 </html>
