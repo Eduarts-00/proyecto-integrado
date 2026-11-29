@@ -319,4 +319,42 @@ class ReceiptsAndCareTest extends TestCase
             ->assertSee('ver más', false)
             ->assertSee('Ver listado y precios');
     }
+
+    /**
+     * Verifica la protección Anti-IDOR (Insecure Direct Object Reference):
+     * Si el usuario 1 intenta cambiar el número en la URL (ej. /perfil/2 o /perfil?id_usuario=2)
+     * para ver el perfil del usuario 2, el sistema bloquea el acceso, mantiene la sesión del usuario 1
+     * y registra el intento en la Bitácora de Auditoría.
+     */
+    public function test_anti_idor_url_tampering_blocks_access_to_other_user_profile_and_records_audit_log(): void
+    {
+        $this->seed();
+
+        $usuario1 = User::where('rut', '12.345.678-5')->firstOrFail(); // Ana Torres
+        $usuario2 = User::where('rut', '11.222.333-4')->firstOrFail(); // Dr. Carlos Vega
+
+        // 1. Usuario 1 cambia la URL a /perfil/{id_usuario_2} -> Bloqueado por Anti-IDOR
+        $this->actingAs($usuario1)
+            ->get('/perfil/' . $usuario2->id_usuario)
+            ->assertRedirect(route('perfil.index'))
+            ->assertSessionHas('error');
+
+        // 2. Usuario 1 intenta inyectar ?id_usuario={id_usuario_2} en la URL -> Bloqueado por Anti-IDOR
+        $this->actingAs($usuario1)
+            ->get('/perfil?id_usuario=' . $usuario2->id_usuario)
+            ->assertRedirect(route('perfil.index'))
+            ->assertSessionHas('error');
+
+        // 3. Al cargar su perfil, sigue viendo únicamente sus propios datos (Ana Torres) y nunca los del Usuario 2
+        $this->actingAs($usuario1)
+            ->get(route('perfil.index'))
+            ->assertOk()
+            ->assertSee('Ana Torres')
+            ->assertDontSee('carlos.vega@farmanet.cl');
+
+        // 4. El intento quedó sellado en la Bitácora de Auditoría bajo la categoría de Seguridad
+        $logsSeguridad = app(\App\Services\AuditLogService::class)->getFilteredLogs(['categoria' => 'seguridad']);
+        $eventos = array_column($logsSeguridad, 'evento');
+        $this->assertContains('BLOQUEO_IDOR_PERFIL_AJENO', $eventos);
+    }
 }

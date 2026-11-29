@@ -2,15 +2,19 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\AuditLogService;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * ============================================================================
- * MIDDLEWARE DE SANEAMIENTO DE ENTRADAS
+ * MIDDLEWARE DE SANEAMIENTO DE ENTRADAS Y PROTECCIÓN ANTI-IDOR EN URLS
  * ============================================================================
- * Limpia etiquetas HTML y conserva las credenciales y tokens tal como se recibieron.
+ * 1. Limpia etiquetas HTML (anti-XSS) preservando credenciales y tokens.
+ * 2. Valida que los parámetros numéricos de ruta estén dentro de rangos enteros
+ *    válidos (1..2147483647) y bloquea intentos de manipular IDs de usuario en
+ *    la URL (vulnerabilidad OWASP IDOR / BOLA).
  */
 class SanitizeAndSecureMiddleware
 {
@@ -33,11 +37,52 @@ class SanitizeAndSecureMiddleware
     ];
 
     /**
+     * Parámetros numéricos de ruta que identifican recursos internos.
+     *
+     * @var array<int, string>
+     */
+    private const NUMERIC_ROUTE_PARAMS = [
+        'idUsuario',
+        'idMedicamento',
+        'idLote',
+        'idConvenio',
+        'idRegistro',
+        'venta',
+    ];
+
+    /**
      * BLOQUE 2: Interceptor de petición y respuesta.
      */
     public function handle(Request $request, Closure $next): Response
     {
-        // 1. Sanitiza recursivamente todos los inputs recibidos del formulario o query string
+        // 1. Validar que los parámetros numéricos en la URL sean enteros positivos válidos (sin desbordamiento ni alteración)
+        $route = $request->route();
+        if ($route) {
+            foreach (self::NUMERIC_ROUTE_PARAMS as $paramName) {
+                $rawVal = $route->parameter($paramName);
+                if ($rawVal !== null) {
+                    $strVal = (string) $rawVal;
+                    if (! ctype_digit($strVal) || (int) $strVal < 1 || (float) $strVal > 2147483647) {
+                        try {
+                            app(AuditLogService::class)->recordSecurityEvent('BLOQUEO_IDOR_MANIPULACION_URL', [
+                                'parametro' => $paramName,
+                                'valor_alterado' => substr($strVal, 0, 40),
+                                'ruta' => $request->path(),
+                            ], $request->user());
+                        } catch (\Throwable) {
+                        }
+
+                        if ($request->expectsJson()) {
+                            return response()->json(['error' => 'Identificador de recurso en URL inválido o fuera de rango.'], 400);
+                        }
+
+                        return redirect()->route('login')->with('error', 'Bloqueo de Seguridad: Identificador de URL inválido o alterado.');
+                    }
+                }
+            }
+        }
+
+        // 2. Sanitiza recursivamente todos los inputs recibidos del formulario o query string
         $sanitized = $this->sanitizeArray($request->all());
         $request->merge($sanitized);
 

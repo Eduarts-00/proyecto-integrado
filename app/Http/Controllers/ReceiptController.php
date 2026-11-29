@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Sale;
+use App\Services\AuditLogService;
 use App\Services\ExcelExportService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -30,10 +31,23 @@ class ReceiptController extends Controller
         return view('comprobantes.index', compact('sales', 'filters'));
     }
 
-    // BLOQUE 2: Visualización e impresión térmica (58 mm / 80 mm) de un comprobante
-    public function show(Request $request, int $venta)
+    // BLOQUE 2: Visualización e impresión térmica (58 mm / 80 mm) de un comprobante con protección Anti-IDOR
+    public function show(Request $request, int $venta, AuditLogService $auditLogService)
     {
-        $sale = $this->sales($request, [])->with('detalles.medicamento')->findOrFail($venta);
+        $sale = $this->sales($request, [])->with('detalles.medicamento')->find($venta);
+
+        if (! $sale) {
+            // Si la venta existe en la base de datos pero pertenece a otro operador, registrar intento IDOR
+            if (Sale::whereKey($venta)->exists()) {
+                $auditLogService->recordSecurityEvent('BLOQUEO_IDOR_COMPROBANTE_AJENO', [
+                    'id_venta_intentada' => $venta,
+                    'url_intentada' => $request->path(),
+                    'detalle' => 'Intento bloqueado de consultar un comprobante de otro operador cambiando el ID en la URL',
+                ], $request->user());
+            }
+
+            abort(404);
+        }
 
         return view('comprobantes.show', [
             'sale' => $sale,

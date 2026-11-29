@@ -46,10 +46,23 @@ class IspValidationController extends Controller
             ->take(60)
             ->get();
 
-        $selectedId = $request->query('id_registro', $pendientes->first()?->id_registro);
-        $selectedValidation = $selectedId
-            ? IspLog::with(['medicamento', 'lote', 'vendedor'])->find($selectedId)
-            : null;
+        $rawSelectedId = $request->query('id_registro');
+        $selectedValidation = null;
+
+        if ($rawSelectedId !== null && $rawSelectedId !== '') {
+            if (ctype_digit((string) $rawSelectedId) && (int) $rawSelectedId > 0) {
+                $selectedValidation = IspLog::with(['medicamento', 'lote', 'vendedor'])
+                    ->where('estado', 'PENDIENTE')
+                    ->find((int) $rawSelectedId);
+            }
+
+            // Si alguien manipuló ?id_registro= en la URL apuntando a un ID inexistente o ya procesado, volver al primero pendiente
+            if (! $selectedValidation) {
+                $selectedValidation = $pendientes->first();
+            }
+        } else {
+            $selectedValidation = $pendientes->first();
+        }
 
         return view('autorizaciones.index', compact(
             'pendientes',

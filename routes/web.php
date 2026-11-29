@@ -47,9 +47,12 @@ Route::middleware(['auth'])->group(function () {
      * BLOQUE 2: MI PERFIL INSTITUCIONAL Y CAMBIO DE CONTRASEÑA
      * Accesible para los 4 roles autenticados. Permite consultar su credencial
      * sanitaria, cambiar su contraseña personal y ver su historial de actividad.
+     * Incluye blindaje Anti-IDOR: si un usuario intenta agregar o cambiar un ID
+     * numérico en la URL (ej. /perfil/2), el sistema bloquea y audita el intento.
      * ------------------------------------------------------------------------ */
     Route::middleware(['role:vendedor,quimico_farmaceutico,bodeguero,administrador'])->group(function () {
         Route::get('/perfil', [UserController::class, 'showProfile'])->name('perfil.index');
+        Route::get('/perfil/{idUsuario}', [UserController::class, 'showProfileById'])->whereNumber('idUsuario')->name('perfil.show_id');
         Route::put('/perfil/password', [UserController::class, 'updateOwnPassword'])->name('perfil.password');
         Route::put('/perfil/primer-ingreso', [UserController::class, 'completeFirstLoginPassword'])->name('perfil.first_login_password');
         Route::put('/perfil/datos', [UserController::class, 'updateOwnProfile'])->name('perfil.update');
@@ -67,8 +70,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/comprobantes/exportar', [ReceiptController::class, 'export'])->middleware('throttle:10,1')->name('comprobantes.export');
         Route::get('/comprobantes/{venta}', [ReceiptController::class, 'show'])->whereNumber('venta')->name('comprobantes.show');
         Route::post('/pos/add', [SaleController::class, 'addItem'])->middleware('throttle:60,1')->name('pos.add');
-        Route::patch('/pos/item/{idMedicamento}', [SaleController::class, 'updateItemQuantity'])->name('pos.update_qty');
-        Route::delete('/pos/remove/{idMedicamento}', [SaleController::class, 'removeItem'])->name('pos.remove');
+        Route::patch('/pos/item/{idMedicamento}', [SaleController::class, 'updateItemQuantity'])->whereNumber('idMedicamento')->name('pos.update_qty');
+        Route::delete('/pos/remove/{idMedicamento}', [SaleController::class, 'removeItem'])->whereNumber('idMedicamento')->name('pos.remove');
         Route::post('/pos/discount', [SaleController::class, 'applyHealthDiscount'])->name('pos.discount');
         Route::post('/pos/clear', [SaleController::class, 'clearCart'])->name('pos.clear');
         Route::post('/pos/request-isp', [SaleController::class, 'requestPrescriptionQueue'])->name('pos.request_isp');
@@ -86,9 +89,9 @@ Route::middleware(['auth'])->group(function () {
 
     Route::middleware(['role:administrador'])->group(function () {
         Route::post('/convenios', [HealthAgreementController::class, 'store'])->name('convenios.store');
-        Route::put('/convenios/{idConvenio}', [HealthAgreementController::class, 'update'])->name('convenios.update');
-        Route::patch('/convenios/{idConvenio}/estado', [HealthAgreementController::class, 'toggleStatus'])->name('convenios.toggle_status');
-        Route::delete('/convenios/{idConvenio}', [HealthAgreementController::class, 'destroy'])->name('convenios.destroy');
+        Route::put('/convenios/{idConvenio}', [HealthAgreementController::class, 'update'])->whereNumber('idConvenio')->name('convenios.update');
+        Route::patch('/convenios/{idConvenio}/estado', [HealthAgreementController::class, 'toggleStatus'])->whereNumber('idConvenio')->name('convenios.toggle_status');
+        Route::delete('/convenios/{idConvenio}', [HealthAgreementController::class, 'destroy'])->whereNumber('idConvenio')->name('convenios.destroy');
     });
 
     /* ------------------------------------------------------------------------
@@ -99,8 +102,8 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware(['role:quimico_farmaceutico,administrador'])->group(function () {
         Route::get('/autorizaciones', [IspValidationController::class, 'index'])->name('autorizaciones.index');
         Route::get('/api/autorizaciones/pendientes', [IspValidationController::class, 'listPending'])->name('autorizaciones.pending');
-        Route::post('/autorizaciones/{idRegistro}/aprobar', [IspValidationController::class, 'authorizePrescription'])->middleware('throttle:10,1')->name('autorizaciones.approve');
-        Route::post('/autorizaciones/{idRegistro}/rechazar', [IspValidationController::class, 'rejectPrescription'])->name('autorizaciones.reject');
+        Route::post('/autorizaciones/{idRegistro}/aprobar', [IspValidationController::class, 'authorizePrescription'])->whereNumber('idRegistro')->middleware('throttle:10,1')->name('autorizaciones.approve');
+        Route::post('/autorizaciones/{idRegistro}/rechazar', [IspValidationController::class, 'rejectPrescription'])->whereNumber('idRegistro')->name('autorizaciones.reject');
     });
 
     /* ------------------------------------------------------------------------
@@ -117,13 +120,13 @@ Route::middleware(['auth'])->group(function () {
 
     Route::middleware(['role:quimico_farmaceutico,administrador'])->group(function () {
         Route::post('/inventario/medicamentos', [InventoryController::class, 'storeMedication'])->name('inventario.medications.store');
-        Route::put('/inventario/medicamentos/{idMedicamento}', [InventoryController::class, 'updateMedication'])->name('inventario.medications.update');
-        Route::patch('/inventario/medicamentos/{idMedicamento}/receta', [InventoryController::class, 'togglePrescriptionRestriction'])->name('inventario.medications.toggle_prescription');
+        Route::put('/inventario/medicamentos/{idMedicamento}', [InventoryController::class, 'updateMedication'])->whereNumber('idMedicamento')->name('inventario.medications.update');
+        Route::patch('/inventario/medicamentos/{idMedicamento}/receta', [InventoryController::class, 'togglePrescriptionRestriction'])->whereNumber('idMedicamento')->name('inventario.medications.toggle_prescription');
     });
 
     // Gestión de fotografías del catálogo: Exclusivo Administrador General
     Route::middleware(['role:administrador'])->group(function () {
-        Route::post('/inventario/medicamentos/{idMedicamento}/imagen', [InventoryController::class, 'updateMedicationImage'])->name('inventario.medications.update_image');
+        Route::post('/inventario/medicamentos/{idMedicamento}/imagen', [InventoryController::class, 'updateMedicationImage'])->whereNumber('idMedicamento')->name('inventario.medications.update_image');
     });
 
     Route::middleware(['role:bodeguero,administrador'])->group(function () {
@@ -137,7 +140,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Baja sanitaria por caducidad o merma: Exclusivo Químico Farmacéutico (Director Técnico ISP)
     Route::middleware(['role:quimico_farmaceutico'])->group(function () {
-        Route::patch('/inventario/lotes/{idLote}/estado', [InventoryController::class, 'toggleBatchStatus'])->name('inventario.toggle_batch');
+        Route::patch('/inventario/lotes/{idLote}/estado', [InventoryController::class, 'toggleBatchStatus'])->whereNumber('idLote')->name('inventario.toggle_batch');
     });
 
     /* ------------------------------------------------------------------------
@@ -159,10 +162,10 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/usuarios/logs/export/json', [UserController::class, 'exportLogsJson'])->name('usuarios.logs.export.json');
         Route::post('/usuarios', [UserController::class, 'store'])->name('usuarios.store');
         Route::post('/usuarios/acceso-rapido', [UserController::class, 'updateQuickAccessList'])->name('usuarios.update_quick_access_list');
-        Route::put('/usuarios/{idUsuario}', [UserController::class, 'update'])->name('usuarios.update');
-        Route::put('/usuarios/{idUsuario}/rol', [UserController::class, 'updateRole'])->name('usuarios.update_role');
-        Route::patch('/usuarios/{idUsuario}/estado', [UserController::class, 'toggleStatus'])->name('usuarios.toggle_status');
-        Route::patch('/usuarios/{idUsuario}/acceso-rapido', [UserController::class, 'toggleQuickAccess'])->name('usuarios.toggle_quick_access');
+        Route::put('/usuarios/{idUsuario}', [UserController::class, 'update'])->whereNumber('idUsuario')->name('usuarios.update');
+        Route::put('/usuarios/{idUsuario}/rol', [UserController::class, 'updateRole'])->whereNumber('idUsuario')->name('usuarios.update_role');
+        Route::patch('/usuarios/{idUsuario}/estado', [UserController::class, 'toggleStatus'])->whereNumber('idUsuario')->name('usuarios.toggle_status');
+        Route::patch('/usuarios/{idUsuario}/acceso-rapido', [UserController::class, 'toggleQuickAccess'])->whereNumber('idUsuario')->name('usuarios.toggle_quick_access');
     });
 });
 

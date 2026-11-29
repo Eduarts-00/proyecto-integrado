@@ -313,6 +313,11 @@ class AuditLogService
             'FIRMA_QF_PIN_INVALIDO',
             'ACCESO_NO_AUTORIZADO_RBAC_403',
             'CAMBIO_CONTRASENA_FALLIDO',
+            'CAMBIO_PIN_QF_FALLIDO',
+            'BLOQUEO_SOD_MODIFICACION_PIN_QF',
+            'BLOQUEO_IDOR_PERFIL_AJENO',
+            'BLOQUEO_IDOR_COMPROBANTE_AJENO',
+            'BLOQUEO_IDOR_MANIPULACION_URL',
         ];
 
         return match (strtolower($categoria)) {
@@ -341,6 +346,11 @@ class AuditLogService
             'FIRMA_QF_PIN_INVALIDO',
             'ACCESO_NO_AUTORIZADO_RBAC_403',
             'CAMBIO_CONTRASENA_FALLIDO',
+            'CAMBIO_PIN_QF_FALLIDO',
+            'BLOQUEO_SOD_MODIFICACION_PIN_QF',
+            'BLOQUEO_IDOR_PERFIL_AJENO',
+            'BLOQUEO_IDOR_COMPROBANTE_AJENO',
+            'BLOQUEO_IDOR_MANIPULACION_URL',
         ], true)) {
             return 'Seguridad';
         }
@@ -367,6 +377,10 @@ class AuditLogService
             'ACTUALIZACION_PIN_FIRMA_QF' => 'Actualización de PIN sanitario Q.F.',
             'CAMBIO_PIN_QF_FALLIDO' => 'Intento fallido de cambio de PIN Q.F.',
             'BLOQUEO_SOD_MODIFICACION_PIN_QF' => 'Bloqueo SoD: intento de alterar PIN Q.F.',
+            'ACTIVACION_PRIMER_INGRESO_CLAVE' => 'Activación de contraseña en primer ingreso',
+            'BLOQUEO_IDOR_PERFIL_AJENO' => 'Bloqueo Anti-IDOR: intento de ver perfil ajeno por URL',
+            'BLOQUEO_IDOR_COMPROBANTE_AJENO' => 'Bloqueo Anti-IDOR: intento de ver comprobante ajeno por URL',
+            'BLOQUEO_IDOR_MANIPULACION_URL' => 'Bloqueo Anti-IDOR: manipulación de ID en URL',
             'AUTORIZACION_RECETA_ISP' => 'Autorización de receta retenida ISP',
             'RECHAZO_RECETA_ISP' => 'Rechazo sanitario de receta retenida',
             'FIRMA_QF_PIN_INVALIDO' => 'PIN Q.F. inválido en firma sanitaria',

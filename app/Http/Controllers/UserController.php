@@ -70,11 +70,32 @@ class UserController extends Controller
     /**
      * Muestra el Perfil Institucional del usuario autenticado, formulario para cambiar su contraseña
      * en cualquier momento y su propio historial de inicios de sesión y acciones recientes.
+     * Incluye protección Anti-IDOR contra manipulación de parámetros de identidad en la URL.
      */
     public function showProfile(Request $request)
     {
         /** @var User $user */
         $user = $request->user()->loadMissing('rol');
+
+        // Protección Anti-IDOR: si alguien intenta inyectar ?id=2, ?id_usuario=2 o ?user_id=2 en la URL
+        foreach (['id', 'id_usuario', 'user_id', 'usuario_id'] as $paramKey) {
+            if ($request->query->has($paramKey)) {
+                $requestedId = (int) $request->query($paramKey);
+                if ($requestedId !== (int) $user->id_usuario) {
+                    $this->auditLogService->recordSecurityEvent('BLOQUEO_IDOR_PERFIL_AJENO', [
+                        'usuario_autenticado' => $user->nombre_completo,
+                        'id_autenticado' => $user->id_usuario,
+                        'id_objetivo_url' => $requestedId,
+                        'parametro_manipulado' => $paramKey,
+                        'url_intentada' => $request->fullUrl(),
+                    ], $user);
+
+                    return redirect()->route('perfil.index')
+                        ->with('error', 'Bloqueo de Seguridad Anti-IDOR: No está permitido consultar ni cambiar al perfil de otro usuario modificando el número en la URL. El intento ha sido registrado en auditoría.');
+                }
+            }
+        }
+
         $misLogs = array_slice(
             $this->auditLogService->getFilteredLogs(['usuario' => $user->rut]),
             0,
@@ -83,6 +104,37 @@ class UserController extends Controller
         $auditService = $this->auditLogService;
 
         return view('perfil.index', compact('user', 'misLogs', 'auditService'));
+    }
+
+    /**
+     * Intercepta cualquier intento de acceder a /perfil/{idUsuario} cambiando el número en la barra de direcciones (Anti-IDOR).
+     * Ejemplo: si el usuario 1 cambia la URL a /perfil/2, bloquea el acceso, audita el incidente y lo mantiene en su propio perfil.
+     */
+    public function showProfileById(Request $request, int $idUsuario)
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if ($idUsuario !== (int) $user->id_usuario) {
+            $this->auditLogService->recordSecurityEvent('BLOQUEO_IDOR_PERFIL_AJENO', [
+                'usuario_autenticado' => $user->nombre_completo,
+                'id_autenticado' => $user->id_usuario,
+                'id_objetivo_url' => $idUsuario,
+                'url_intentada' => $request->path(),
+                'detalle' => "Intento bloqueado: el usuario #{$user->id_usuario} intentó cambiar el número de la URL a /perfil/{$idUsuario}",
+            ], $user);
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'error' => 'Bloqueo de Seguridad Anti-IDOR: No tiene permiso para acceder al perfil de otro usuario.',
+                ], 403);
+            }
+
+            return redirect()->route('perfil.index')
+                ->with('error', 'Bloqueo de Seguridad Anti-IDOR: No está permitido acceder al perfil de otro usuario cambiando el número en la URL. El intento fue registrado en la Bitácora de Auditoría.');
+        }
+
+        return redirect()->route('perfil.index');
     }
 
     /**
