@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Mail\ReceiptMail;
+use App\Models\Batch;
 use App\Models\HealthAgreement;
 use App\Models\Medication;
 use App\Models\Sale;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -23,12 +25,9 @@ class ReceiptsAndCareTest extends TestCase
 {
     use RefreshDatabase;
 
-    /**
-     * Verifica que una venta de productos de cuidado personal con Factura Interna
-     * cifre los datos del receptor, genere código de barras escaneable y permita exportar a Excel.
-     */
-    public function test_personal_care_checkout_creates_a_scannable_invoice_and_filtered_export(): void
+    public function test_checkout_issues_a_receipt_and_historical_invoices_still_open_and_export(): void
     {
+        $this->travelTo(CarbonImmutable::parse('2026-11-27 12:00:00', 'America/Santiago'));
         $this->seed();
         $seller = User::where('email', 'ana.torres@farmanet.cl')->firstOrFail();
         $shampoo = Medication::where('codigo_barras', '2000000000015')->firstOrFail();
@@ -46,27 +45,28 @@ class ReceiptsAndCareTest extends TestCase
 
         $this->post(route('pos.add'), ['codigo_barras' => $shampoo->codigo_barras, 'cantidad' => 2])->assertRedirect();
 
-        $payload = [
+        $this->get(route('pos.index'))->assertOk()->assertDontSee('Factura interna');
+        $this->postJson(route('pos.checkout'), ['tipo_documento' => 'FACTURA'])
+            ->assertUnprocessable()->assertJsonValidationErrors('tipo_documento');
+
+        $result = $this->postJson(route('pos.checkout'), ['id_convenio' => $agreement->id_convenio])
+            ->assertOk()->assertJsonMissingPath('venta.receptor_documento');
+        $sale = Sale::findOrFail($result->json('venta.id_venta'));
+        $result->assertJsonPath('comprobante_url', $sale->urlComprobante());
+        $this->assertSame('BOLETA', $sale->tipo_documento);
+        $this->assertNull($sale->receptor_documento);
+        $this->assertSame(0.0, $sale->descuento_total);
+        $this->assertSame($shampoo->nombre_comercial, $sale->detalles()->sole()->nombre_producto);
+        $sale->update([
             'tipo_documento' => 'FACTURA',
-            'id_convenio' => $agreement->id_convenio,
-            'receptor' => [
+            'receptor_documento' => [
                 'rut' => '12.345.678-5',
                 'razon_social' => 'Comercio de prueba',
                 'giro' => 'Venta minorista',
                 'direccion' => 'Calle Prueba 20',
                 'comuna' => 'Santiago',
             ],
-        ];
-        $invalid = $payload;
-        $invalid['receptor']['rut'] = '12.345.678-1';
-        $this->postJson(route('pos.checkout'), $invalid)->assertUnprocessable()->assertJsonValidationErrors('receptor.rut');
-
-        $result = $this->postJson(route('pos.checkout'), $payload)->assertOk()->assertJsonMissingPath('venta.receptor_documento');
-        $sale = Sale::findOrFail($result->json('venta.id_venta'));
-        $result->assertJsonPath('comprobante_url', $sale->urlComprobante());
-        $this->assertSame('FACTURA', $sale->tipo_documento);
-        $this->assertSame(0.0, $sale->descuento_total);
-        $this->assertSame($shampoo->nombre_comercial, $sale->detalles()->sole()->nombre_producto);
+        ]);
         $this->assertStringNotContainsString('Comercio de prueba', DB::table('ventas')->where('id_venta', $sale->getKey())->value('receptor_documento'));
 
         $this->get($sale->urlComprobante(58))
@@ -96,6 +96,47 @@ class ReceiptsAndCareTest extends TestCase
         $this->get(route('comprobantes.index', ['documento' => 'FACTURA']))->assertOk()->assertDontSee($sale->folio_documento);
     }
 
+    public function test_beauty_promotion_applies_by_chilean_weekday_and_respects_stock_and_roles(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-28 14:00:00', 'America/Santiago'));
+        $this->seed();
+        $seller = User::where('email', 'ana.torres@farmanet.cl')->firstOrFail();
+        $admin = User::where('rut', '10.111.222-3')->firstOrFail();
+        $shampoo = Medication::where('codigo_barras', '2000000000015')->firstOrFail();
+        $medicine = Medication::where('codigo_barras', '780000100104')->firstOrFail();
+        $originalLot = Batch::where('id_medicamento', $shampoo->getKey())->where('ubicacion', 'VITRINA')->sole();
+        $originalLot->update(['cantidad' => 1]);
+        $secondLot = $originalLot->replicate();
+        $secondLot->lote_codigo = 'PROMO-QA';
+        $secondLot->cantidad = 9;
+        $secondLot->save();
+
+        $this->actingAs($seller)->get(route('promociones.edit'))->assertForbidden();
+        $this->get(route('pos.index', ['tipo' => 'cuidado']))->assertOk()->assertSee('Oferta de hoy · 2x1 en belleza');
+        $this->post(route('pos.add'), ['codigo_barras' => $shampoo->codigo_barras, 'cantidad' => 3])->assertRedirect();
+        $this->get(route('pos.index'))->assertOk()->assertSee('2x1 aplicado');
+
+        $checkout = $this->postJson(route('pos.checkout'), ['items' => [
+            ['id_medicamento' => $shampoo->getKey(), 'cantidad' => 1],
+            ['id_medicamento' => $shampoo->getKey(), 'cantidad' => 2],
+            ['id_medicamento' => $medicine->getKey(), 'cantidad' => 2],
+        ]])->assertOk();
+
+        $sale = Sale::findOrFail($checkout->json('venta.id_venta'));
+        $this->assertSame($shampoo->precio_unitario, $sale->descuento_total);
+        $this->assertSame(2 * ($shampoo->precio_unitario + $medicine->precio_unitario), $sale->total);
+        $this->assertCount(2, $sale->detalles->where('id_medicamento', $shampoo->getKey()));
+        $this->assertEquals($sale->total, $sale->detalles->sum('subtotal_linea'));
+        $this->assertSame(7, (int) $shampoo->fresh()->stock_vitrina);
+
+        $this->actingAs($admin)->put(route('promociones.update'), ['activa' => '1', 'dias' => ['1']])
+            ->assertRedirect(route('promociones.edit'));
+        $this->actingAs($seller)->get(route('pos.index'))->assertOk()->assertDontSee('Oferta de hoy');
+        $this->postJson(route('pos.checkout'), ['items' => [
+            ['id_medicamento' => $shampoo->getKey(), 'cantidad' => 2],
+        ]])->assertOk()->assertJsonPath('venta.descuento_total', 0);
+    }
+
     public function test_receipt_links_reject_changed_folios_even_for_administrators(): void
     {
         $this->seed();
@@ -122,22 +163,23 @@ class ReceiptsAndCareTest extends TestCase
         $sale = Sale::firstOrFail();
         $seller = $sale->usuario;
         $other = User::where('email', 'carlos.vega@farmanet.cl')->firstOrFail();
-        $recipient = 'cliente@example.test';
+        $recipient = 'cliente.prueba@gmail.com';
         $sendUrl = URL::signedRoute('comprobantes.email', ['venta' => $sale, 'papel' => 58]);
 
         config(['mail.default' => 'log']);
         $this->actingAs($seller)->get($sale->urlComprobante())->assertOk()
-            ->assertSee('El envío está pendiente de configurar un proveedor de correo.');
+            ->assertSee('Correo del cliente')->assertSee('Enviar boleta')
+            ->assertSee('El envío por correo requiere configurar un remitente.');
         $this->post($sendUrl, ['email' => $recipient])->assertSessionHas('receipt_email_error');
         Mail::assertNothingSent();
 
         config(['mail.default' => 'smtp']);
         $this->get($sale->urlComprobante(58))->assertOk()
-            ->assertSee('Correo del destinatario')->assertSee($sendUrl);
+            ->assertSee('Correo del cliente')->assertSee($sendUrl);
         $this->actingAs($other)->postJson($sendUrl, ['email' => $recipient])->assertNotFound();
         $this->actingAs($seller)->post(route('comprobantes.email', $sale), ['email' => $recipient])->assertForbidden();
-        $this->from($sale->urlComprobante(58))->post($sendUrl, ['email' => 'incorrecto'])
-            ->assertSessionHasErrors('email', null, 'receiptEmail');
+        $this->post($sendUrl, ['email' => 'incorrecto'])
+            ->assertRedirect($sale->urlComprobante(58))->assertSessionHasErrors('email', null, 'receiptEmail');
         Mail::assertNothingSent();
 
         $this->post($sendUrl, ['email' => $recipient])->assertRedirect($sale->urlComprobante(58))
@@ -146,8 +188,15 @@ class ReceiptsAndCareTest extends TestCase
         Mail::assertSent(ReceiptMail::class, fn (ReceiptMail $message) =>
             $message->hasTo($recipient)
             && str_contains($message->render(), $sale->folio_documento)
-            && str_contains($message->render(), 'Comprobante interno sin validez tributaria.')
+            && str_contains($message->render(), 'Gracias por su preferencia.')
+            && $message->attachments()[0]->as === $sale->folio_documento.'.pdf'
+            && $message->attachments()[0]->mime === 'application/pdf'
         );
+
+        $pdfUrl = URL::signedRoute('comprobantes.pdf', ['venta' => $sale]);
+        $pdf = $this->get($pdfUrl)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+        $this->actingAs($other)->getJson($pdfUrl)->assertNotFound();
     }
 
     public function test_configured_https_redirect_uses_the_application_host_and_trusts_only_the_configured_proxy(): void

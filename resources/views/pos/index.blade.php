@@ -15,6 +15,30 @@
     <!-- ========================================================================= -->
     <div class="xl:col-span-7 space-y-4">
 
+        @if($beautyPromotion->activa || auth()->user()->role === 'administrador')
+            <section class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4" aria-labelledby="beauty-promotion-title">
+                <div>
+                    <h2 id="beauty-promotion-title" class="font-bold text-blue-950">{{ $twoForOne ? 'Oferta de hoy · 2x1 en belleza' : 'Promoción 2x1 en belleza' }}</h2>
+                    @if($beautyPromotion->activa)
+                        <p class="mt-1 text-xs text-slate-700">
+                            {{ implode(', ', array_map(fn ($day) => \App\Models\BeautyPromotion::DAYS[$day], $beautyPromotion->dias)) }}.
+                            Por cada dos unidades del mismo producto, se cobra una.
+                        </p>
+                    @else
+                        <p class="mt-1 text-xs text-slate-700">Promoción pausada.</p>
+                    @endif
+                </div>
+                <div class="flex flex-wrap gap-3 text-xs font-semibold text-blue-800">
+                    @if($twoForOne)
+                        <a href="{{ route('pos.index', ['tipo' => 'cuidado']) }}" class="underline">Ver belleza</a>
+                    @endif
+                    @if(auth()->user()->role === 'administrador')
+                        <a href="{{ route('promociones.edit') }}" class="underline">Configurar 2x1</a>
+                    @endif
+                </div>
+            </section>
+        @endif
+
         <!-- Barra Superior: Buscador con Autocompletado en Vivo + Escáner EAN -->
         <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
@@ -196,6 +220,10 @@
                                         <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold bg-emerald-100 text-emerald-700 whitespace-nowrap">
                                             Venta Libre
                                         </span>
+                                    @endif
+
+                                    @if($twoForOne && ! $med->es_medicamento)
+                                        <span class="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-900">2x1 hoy</span>
                                     @endif
 
                                     @if($tieneConvenioActivo)
@@ -391,10 +419,12 @@
                         $med = $item['medicamento'];
                         /** @var \App\Models\Batch|null $lote */
                         $lote = $item['lote_fefo'];
-                        $cubierto = $item['cubierto_convenio'] ?? false;
-                        $pctLinea = $item['porcentaje_convenio'] ?? 0;
-                        $dctoLinea = $item['descuento_linea'] ?? 0;
-                        $copagoLinea = $item['total_copago_linea'] ?? $item['subtotal'];
+                        $precioLinea = $liquidacion['por_medicamento'][$med->id_medicamento];
+                        $cubierto = $precioLinea['cubierto'];
+                        $pctLinea = $precioLinea['porcentaje'];
+                        $dctoLinea = $precioLinea['descuento'];
+                        $promoLinea = $precioLinea['descuento_promocion'];
+                        $copagoLinea = $precioLinea['total_copago'];
                         $maxStockItem = max($item['cantidad'], $med->stock_vitrina);
                     @endphp
                     <div class="p-3.5 hover:bg-slate-50/80 transition space-y-2">
@@ -423,7 +453,10 @@
                                         </span>
                                     @endif
                                 </div>
-                                @if($tieneConvenioActivo)
+                                @if($promoLinea > 0)
+                                    <p class="mt-1 text-[11px] font-bold text-blue-800">2x1 aplicado · Ahorra ${{ number_format($promoLinea, 0, ',', '.') }}</p>
+                                @endif
+                                @if($tieneConvenioActivo && $med->es_medicamento)
                                     <div class="mt-1">
                                         @if($cubierto)
                                             <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
@@ -483,7 +516,7 @@
                             <div class="text-right font-mono-code">
                                 @if($dctoLinea > 0)
                                     <span class="text-[10px] text-slate-400 line-through mr-1">
-                                        ${{ number_format($item['subtotal'], 0, ',', '.') }}
+                                        ${{ number_format($precioLinea['subtotal_bruto'], 0, ',', '.') }}
                                     </span>
                                 @endif
                                 <span class="font-extrabold text-xs text-slate-900">
@@ -511,10 +544,17 @@
                         <span class="font-mono-code font-semibold">${{ number_format($liquidacion['subtotal'], 0, ',', '.') }}</span>
                     </div>
 
-                    @if($liquidacion['descuento_total'] > 0)
+                    @php $descuentoConvenio = $liquidacion['descuento_total'] - $liquidacion['descuento_promocion']; @endphp
+                    @if($descuentoConvenio > 0)
                         <div class="flex justify-between text-emerald-700 font-bold">
                             <span>Bonificación {{ $selectedConvenio?->nombre_convenio }}</span>
-                            <span class="font-mono-code">-${{ number_format($liquidacion['descuento_total'], 0, ',', '.') }}</span>
+                            <span class="font-mono-code">-${{ number_format($descuentoConvenio, 0, ',', '.') }}</span>
+                        </div>
+                    @endif
+                    @if($liquidacion['descuento_promocion'] > 0)
+                        <div class="flex justify-between text-blue-800 font-bold">
+                            <span>Promoción 2x1 en belleza</span>
+                            <span class="font-mono-code">-${{ number_format($liquidacion['descuento_promocion'], 0, ',', '.') }}</span>
                         </div>
                     @endif
 
@@ -534,7 +574,7 @@
                 @if(empty($cartDetailed))
                     <button type="button" disabled
                             class="w-full py-3 px-4 rounded-xl bg-slate-200 text-slate-400 font-bold text-xs cursor-not-allowed">
-                        Procesar pago y emitir comprobante
+                        Cobrar y emitir boleta
                     </button>
                 @elseif($hasControlledItems && !$allControlledAuthorized)
                     <button type="button" onclick="document.getElementById('modal-qf-pin').classList.remove('hidden')"
@@ -544,10 +584,9 @@
                 @else
                     <form action="{{ route('pos.checkout') }}" method="POST" class="space-y-3">
                         @csrf
-                        @include('pos.checkout-document')
                         <button type="submit"
                                 class="w-full py-3 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition">
-                            Procesar pago y emitir comprobante
+                            Cobrar y emitir boleta
                         </button>
                     </form>
                 @endif
@@ -570,6 +609,11 @@
                 </div>
                 <a class="inline-block rounded-lg bg-emerald-800 px-3 py-2 font-bold text-white"
                    href="{{ $boleta->urlComprobante() }}">Ver e imprimir comprobante</a>
+                <a class="inline-block px-2 py-2 font-bold text-blue-800 underline"
+                   href="{{ URL::signedRoute('comprobantes.pdf', ['venta' => $boleta]) }}">Descargar PDF</a>
+                <div class="mt-3 border-t border-emerald-200 pt-3">
+                    @include('comprobantes.formulario-correo', ['sale' => $boleta, 'paper' => 80])
+                </div>
             </div>
         @endif
     </div>
@@ -648,7 +692,6 @@
             </div>
 
             @if($hasControlledItems && !$allControlledAuthorized)
-                @include('pos.checkout-document')
             @endif
 
             <div class="flex justify-end gap-2 pt-2">
@@ -1035,15 +1078,6 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
-        document.querySelectorAll('[data-checkout-document]').forEach(section => {
-            const selector = section.querySelector('select');
-            const fields = section.querySelector('[data-invoice-fields]');
-            selector.addEventListener('change', () => {
-                const isInvoice = selector.value === 'FACTURA';
-                fields.hidden = !isInvoice;
-                fields.disabled = !isInvoice;
-            });
-        });
         const searchInput = document.getElementById('pos-search-input');
         const wrapper = document.getElementById('search-autocomplete-wrapper');
         const dropdown = document.getElementById('autocomplete-dropdown');

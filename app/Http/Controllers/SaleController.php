@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BeautyPromotion;
 use App\Models\HealthAgreement;
 use App\Models\IspLog;
 use App\Models\Medication;
@@ -12,7 +13,6 @@ use App\Services\SaleService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 /**
@@ -89,7 +89,8 @@ class SaleController extends Controller
             $medicamentos = $medicamentos->filter(fn (Medication $m) => $selectedConvenio->cubreMedicamento($m))->values();
         }
 
-        $subtotal = 0.0;
+        $beautyPromotion = BeautyPromotion::current();
+        $twoForOne = $beautyPromotion->activeOn();
         $hasControlledItems = false;
         $cartDetailed = [];
 
@@ -100,13 +101,6 @@ class SaleController extends Controller
             }
             $fefoBatch = $this->inventoryService->getFefoBatch($med->id_medicamento, 'VITRINA');
             $qty = (int) $row['cantidad'];
-            $lineSubtotal = round($med->precio_unitario * $qty, 0);
-            $subtotal += $lineSubtotal;
-
-            $pctConvenioMed = $selectedConvenio ? $selectedConvenio->obtenerPorcentajeParaMedicamento($med) : 0.0;
-            $descuentoLinea = round($lineSubtotal * ($pctConvenioMed / 100), 0);
-            $copagoLinea = max(0.0, $lineSubtotal - $descuentoLinea);
-
             $isControlled = $med->tipo_controlado || $med->requiere_receta;
             if ($isControlled) {
                 $hasControlledItems = true;
@@ -127,11 +121,6 @@ class SaleController extends Controller
                 'lote_fefo' => $fefoBatch,
                 'cantidad' => $qty,
                 'precio_unitario' => $med->precio_unitario,
-                'subtotal' => $lineSubtotal,
-                'cubierto_convenio' => $pctConvenioMed > 0,
-                'porcentaje_convenio' => $pctConvenioMed,
-                'descuento_linea' => $descuentoLinea,
-                'total_copago_linea' => $copagoLinea,
                 'es_controlado' => $isControlled,
                 'autorizacion_isp' => $authorizedIsp,
             ];
@@ -145,7 +134,7 @@ class SaleController extends Controller
             }
         }
 
-        $liquidacion = $this->saleService->calculateCartCopay($cartDetailed, $selectedConvenio);
+        $liquidacion = $this->saleService->calculateCartCopay($cartDetailed, $selectedConvenio, $twoForOne);
         $pendientesIspHoy = IspLog::with(['medicamento', 'vendedor'])
             ->where('estado', 'PENDIENTE')
             ->latest('id_registro')
@@ -209,6 +198,8 @@ class SaleController extends Controller
             'categoriasDisponibles',
             'categoriaFiltro',
             'tipoCatalogo',
+            'beautyPromotion',
+            'twoForOne',
             'soloConvenio'
         ));
     }
@@ -382,24 +373,11 @@ class SaleController extends Controller
      */
     public function processCheckout(Request $request)
     {
-        $documento = $request->validate([
-            'tipo_documento' => ['sometimes', 'required', 'in:BOLETA,FACTURA'],
-            'receptor' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'array:rut,razon_social,giro,direccion,comuna'],
-            'receptor.rut' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'regex:/^[\d.]{1,10}-[\dKk]$/'],
-            'receptor.razon_social' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:100'],
-            'receptor.giro' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:100'],
-            'receptor.direccion' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:120'],
-            'receptor.comuna' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:60'],
+        $request->validate([
+            'tipo_documento' => ['sometimes', 'required', 'in:BOLETA'],
+        ], [
+            'tipo_documento.in' => 'En el punto de venta solo se emiten boletas.',
         ]);
-
-        $receptorFactura = $documento['receptor'] ?? null;
-        if ($receptorFactura) {
-            [$numero, $dv] = explode('-', str_replace('.', '', strtoupper($receptorFactura['rut'])));
-            if ((int) $numero < 1 || strlen($numero) > 8 || RutValidator::calculateDv((int) $numero) !== $dv) {
-                throw ValidationException::withMessages(['receptor.rut' => 'El RUT del receptor es inválido.']);
-            }
-            $receptorFactura['rut'] = RutValidator::format($receptorFactura['rut']);
-        }
 
         try {
             $items = $request->input('items');
@@ -436,7 +414,6 @@ class SaleController extends Controller
                 $request->user(),
                 $idConvenio ? (int) $idConvenio : null,
                 $autorizacionIsp,
-                $receptorFactura
             );
 
             session()->forget(['pos_cart', 'pos_convenio_id']);

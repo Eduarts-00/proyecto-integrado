@@ -10,6 +10,7 @@
  */
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BeautyPromotionController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HealthAgreementController;
 use App\Http\Controllers\InventoryController;
@@ -31,6 +32,9 @@ Route::get('/', fn () => redirect()->route('login'));
  * ============================================================================ */
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:30,1')->name('login.submit');
+Route::get('/login/csrf', function () {
+    return response()->json(['token' => csrf_token()], 200, ['Cache-Control' => 'private, no-store']);
+})->middleware('throttle:45,1,login-csrf:')->name('login.csrf');
 Route::post('/login/demo/{role}', [AuthController::class, 'quickLogin'])->middleware('throttle:10,1')->name('login.demo');
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
@@ -71,6 +75,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/comprobantes/{venta}', [ReceiptController::class, 'show'])->whereNumber('venta')
             ->middleware('signed')
             ->name('comprobantes.show');
+        Route::get('/comprobantes/{venta}/pdf', [ReceiptController::class, 'downloadPdf'])->whereNumber('venta')
+            ->middleware('signed')
+            ->name('comprobantes.pdf');
         Route::post('/comprobantes/{venta}/correo', [ReceiptController::class, 'sendEmail'])->whereNumber('venta')
             ->middleware(['signed', 'throttle:6,1,receipt-email:'])
             ->name('comprobantes.email');
@@ -154,6 +161,8 @@ Route::middleware(['auth'])->group(function () {
      * forense de logs de inicios de sesión y modificaciones del sistema.
      * ------------------------------------------------------------------------ */
     Route::middleware(['role:administrador'])->group(function () {
+        Route::get('/promociones/belleza', [BeautyPromotionController::class, 'edit'])->name('promociones.edit');
+        Route::put('/promociones/belleza', [BeautyPromotionController::class, 'update'])->name('promociones.update');
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard.index');
         Route::get('/dashboard/export/pdf', [DashboardController::class, 'exportPdf'])->name('dashboard.export.pdf');
         Route::get('/dashboard/export/excel', [DashboardController::class, 'exportExcel'])->name('dashboard.export.excel');

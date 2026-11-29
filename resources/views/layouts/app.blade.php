@@ -11,6 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ asset('css/farmanet-feedback.css') }}">
     <script src="{{ asset('js/farmanet-feedback.js') }}" defer></script>
+    <script src="{{ asset('js/farmanet-pin.js') }}" defer></script>
     <style>
         body { font-family: 'Inter', sans-serif; background-color: #F8FAFC; color: #0F172A; }
         .font-mono-code { font-family: 'JetBrains Mono', monospace; }
@@ -410,8 +411,9 @@
                 </div>
                 <button type="button" onclick="document.getElementById('modal-cambio-sesion-pin').classList.add('hidden')" class="text-slate-400 hover:text-white font-bold">✕</button>
             </div>
-            <form id="form-cambio-sesion-pin" method="POST" class="p-5 space-y-4 text-xs">
+            <form id="form-cambio-sesion-pin" method="POST" data-csrf-url="{{ route('login.csrf') }}" class="p-5 space-y-4 text-xs">
                 @csrf
+                <p data-pin-error role="alert" hidden class="text-sm text-red-700"></p>
                 <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
                     <div id="switch-pin-avatar" class="w-10 h-10 rounded-full bg-[#1E40AF] text-white font-extrabold text-sm flex items-center justify-center uppercase shrink-0">
                         U

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\BeautyPromotion;
 use App\Models\HealthAgreement;
 use App\Models\IspLog;
 use App\Models\Medication;
@@ -64,7 +65,7 @@ class SaleService
      *
      * @param  array<int, array{medicamento?: Medication, id_medicamento?: int, cantidad: int}>  $items
      */
-    public function calculateCartCopay(array $items, ?HealthAgreement $convenio = null): array
+    public function calculateCartCopay(array $items, ?HealthAgreement $convenio = null, bool $twoForOne = false): array
     {
         if ($convenio) {
             $convenio->loadMissing('medicamentos');
@@ -74,6 +75,7 @@ class SaleService
         $montoAfectoConvenio = 0.0;
         $montoNoCubierto = 0.0;
         $descuentoTotal = 0.0;
+        $descuentoPromocion = 0.0;
         $itemsCubiertosCount = 0;
         $itemsNoCubiertosCount = 0;
         $porMedicamento = [];
@@ -87,12 +89,16 @@ class SaleService
             $cantidad = max(1, (int) ($item['cantidad'] ?? 1));
             $brutoLinea = round($med->precio_unitario * $cantidad, 0);
             $pctMed = $convenio ? $convenio->obtenerPorcentajeParaMedicamento($med) : 0.0;
-            $descuentoLinea = round($brutoLinea * ($pctMed / 100), 0);
+            $promocionLinea = $twoForOne && ! $med->es_medicamento
+                ? round($med->precio_unitario * intdiv($cantidad, 2), 0)
+                : 0.0;
+            $descuentoLinea = round($brutoLinea * ($pctMed / 100), 0) + $promocionLinea;
             $copagoLinea = max(0.0, $brutoLinea - $descuentoLinea);
             $cubierto = $pctMed > 0;
 
             $subtotal += $brutoLinea;
             $descuentoTotal += $descuentoLinea;
+            $descuentoPromocion += $promocionLinea;
 
             if ($cubierto) {
                 $montoAfectoConvenio += $brutoLinea;
@@ -107,6 +113,7 @@ class SaleService
                 'porcentaje' => $pctMed,
                 'subtotal_bruto' => $brutoLinea,
                 'descuento' => $descuentoLinea,
+                'descuento_promocion' => $promocionLinea,
                 'total_copago' => $copagoLinea,
             ];
         }
@@ -124,6 +131,7 @@ class SaleService
             'items_no_cubiertos_count' => $itemsNoCubiertosCount,
             'porcentaje_descuento' => $porcentajeConvenio,
             'descuento_total' => round($descuentoTotal, 0),
+            'descuento_promocion' => round($descuentoPromocion, 0),
             'neto' => $neto,
             'iva' => $iva,
             'total' => $total,
@@ -152,15 +160,13 @@ class SaleService
         User $vendedor,
         ?int $idConvenio = null,
         ?array $autorizacionIsp = null,
-        ?array $receptorFactura = null
     ): Sale {
         if (empty($items)) {
             throw new RuntimeException('El carro de compras está vacío.', 422);
         }
 
-        return DB::transaction(function () use ($items, $vendedor, $idConvenio, $autorizacionIsp, $receptorFactura) {
+        return DB::transaction(function () use ($items, $vendedor, $idConvenio, $autorizacionIsp) {
             $requiereControlIsp = false;
-            $medicamentosMap = [];
             $itemsConModelo = [];
 
             foreach ($items as $item) {
@@ -175,11 +181,8 @@ class SaleService
                     $requiereControlIsp = true;
                 }
 
-                $medicamentosMap[$med->id_medicamento] = $med;
-                $itemsConModelo[] = [
-                    'medicamento' => $med,
-                    'cantidad' => $cantidad,
-                ];
+                $itemsConModelo[$med->id_medicamento] ??= ['medicamento' => $med, 'cantidad' => 0];
+                $itemsConModelo[$med->id_medicamento]['cantidad'] += $cantidad;
             }
 
             $qfAutorizador = null;
@@ -225,25 +228,26 @@ class SaleService
             }
 
             $convenio = $idConvenio ? HealthAgreement::with('medicamentos')->find($idConvenio) : null;
-            $liquidacion = $this->calculateCartCopay($itemsConModelo, $convenio);
+            $fecha = now();
+            $twoForOne = BeautyPromotion::current()->activeOn($fecha);
+            $liquidacion = $this->calculateCartCopay($itemsConModelo, $convenio, $twoForOne);
 
             $venta = Sale::create([
                 'id_usuario' => $vendedor->id_usuario,
                 'id_convenio' => $convenio?->id_convenio,
-                'fecha_venta' => now(),
+                'fecha_venta' => $fecha,
                 'subtotal' => $liquidacion['subtotal'],
                 'descuento_total' => $liquidacion['descuento_total'],
                 'iva' => $liquidacion['iva'],
                 'total' => $liquidacion['total'],
                 'estado' => 'COMPLETADA',
-                'tipo_documento' => $receptorFactura ? 'FACTURA' : 'BOLETA',
-                'receptor_documento' => $receptorFactura,
+                'tipo_documento' => 'BOLETA',
             ]);
 
-            foreach ($items as $item) {
-                $med = $medicamentosMap[(int) $item['id_medicamento']];
-                $cantidad = (int) $item['cantidad'];
-                $pctMed = $convenio ? $convenio->obtenerPorcentajeParaMedicamento($med) : 0.0;
+            foreach ($itemsConModelo as ['medicamento' => $med, 'cantidad' => $cantidad]) {
+                $totalProducto = $liquidacion['por_medicamento'][$med->id_medicamento]['total_copago'];
+                $unidadesProcesadas = 0;
+                $copagoAnterior = 0.0;
 
                 $descuentosLote = $this->inventoryService->deductByFefo($med->id_medicamento, $cantidad, 'VITRINA');
 
@@ -252,9 +256,10 @@ class SaleService
                     $batch = $descuentoLote['batch'];
                     $cantLote = (int) $descuentoLote['cantidad'];
 
-                    $brutoLote = round($med->precio_unitario * $cantLote, 0);
-                    $dctoLote = round($brutoLote * ($pctMed / 100), 0);
-                    $subtotalLineaCopago = max(0.0, $brutoLote - $dctoLote);
+                    $unidadesProcesadas += $cantLote;
+                    $copagoAcumulado = round($totalProducto * $unidadesProcesadas / $cantidad, 0);
+                    $subtotalLineaCopago = $copagoAcumulado - $copagoAnterior;
+                    $copagoAnterior = $copagoAcumulado;
 
                     $detalle = SaleDetail::create([
                         'id_venta' => $venta->id_venta,

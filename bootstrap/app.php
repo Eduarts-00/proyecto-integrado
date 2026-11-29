@@ -10,6 +10,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -71,6 +72,14 @@ return Application::configure(basePath: dirname(__DIR__))
 
             return back()->withInput($request->except(['password', 'password_confirmation', 'current_password', 'pin_qf', 'pin_acceso', 'pins_acceso', 'autorizacion_isp']))
                 ->with('error', $mensajeSeguro);
+        });
+
+        $exceptions->render(function (HttpException $e, Request $request) {
+            if ($e->getStatusCode() === 419 && $request->routeIs('login.demo') && ! $request->expectsJson()) {
+                return redirect()->route('login')->withErrors([
+                    'pin_acceso' => 'La sesión se renovó. Selecciona el operador e ingresa su PIN nuevamente.',
+                ]);
+            }
         });
 
         $exceptions->render(function (NotFoundHttpException|MethodNotAllowedHttpException $e, Request $request) {

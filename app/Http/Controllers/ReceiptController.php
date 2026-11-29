@@ -6,10 +6,13 @@ use App\Mail\ReceiptMail;
 use App\Models\Sale;
 use App\Services\AuditLogService;
 use App\Services\ExcelExportService;
+use App\Services\ReceiptPdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
@@ -41,7 +44,16 @@ class ReceiptController extends Controller
         return view('comprobantes.show', [
             'sale' => $this->receipt($request, $venta, $auditLogService),
             'paper' => $request->query('papel') === '58' ? 58 : 80,
-            'emailEnabled' => $this->emailEnabled(),
+        ]);
+    }
+
+    public function downloadPdf(Request $request, int $venta, AuditLogService $auditLogService, ReceiptPdf $pdf): Response
+    {
+        $sale = $this->receipt($request, $venta, $auditLogService);
+
+        return response($pdf->render($sale), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$sale->folio_documento.'.pdf"',
         ]);
     }
 
@@ -51,11 +63,7 @@ class ReceiptController extends Controller
         $paper = $request->query('papel') === '58' ? 58 : 80;
         $redirect = redirect()->to($sale->urlComprobante($paper));
 
-        if (! $this->emailEnabled()) {
-            return $redirect->with('receipt_email_error', 'Configura un proveedor de correo para enviar el comprobante.');
-        }
-
-        $data = $request->validateWithBag('receiptEmail', [
+        $validator = Validator::make($request->only('email'), [
             'email' => ['required', 'email:rfc', 'max:254'],
         ], [
             'email.required' => 'Indica el correo del destinatario.',
@@ -63,8 +71,16 @@ class ReceiptController extends Controller
             'email.max' => 'El correo no puede superar los 254 caracteres.',
         ]);
 
+        if ($validator->fails()) {
+            return $redirect->withErrors($validator, 'receiptEmail');
+        }
+
+        if (! ReceiptMail::deliveryEnabled()) {
+            return $redirect->with('receipt_email_error', 'El remitente de FarmaNet Pro aún no está configurado. Puedes descargar la boleta en PDF.');
+        }
+
         try {
-            Mail::to($data['email'])->send(new ReceiptMail($sale));
+            Mail::to($validator->validated()['email'])->send(new ReceiptMail($sale));
         } catch (TransportExceptionInterface) {
             return $redirect->with('receipt_email_error', 'No se pudo enviar el comprobante. Revisa la configuración del correo o inténtalo nuevamente.');
         }
@@ -74,13 +90,6 @@ class ReceiptController extends Controller
         ], $request->user());
 
         return $redirect->with('receipt_email_success', 'Comprobante enviado por correo.');
-    }
-
-    private function emailEnabled(): bool
-    {
-        $transport = config('mail.mailers.'.config('mail.default').'.transport');
-
-        return in_array($transport, ['smtp', 'ses', 'postmark', 'sendmail'], true);
     }
 
     private function receipt(Request $request, int $venta, AuditLogService $auditLogService): Sale

@@ -57,15 +57,19 @@ Para actualizar una instalación existente, ejecuta `php artisan migrate` y lueg
 
 - En **Punto de Venta → Belleza y cuidado** puedes filtrar shampoo, acondicionador, cuidado infantil, higiene, cuidado facial y corporal, maquillaje y protección solar. El surtido se basa en las categorías de Cruz Verde y Salcobrand. Los códigos EAN, precios y existencias del surtido agregado son de demostración.
 - El catálogo muestra fotos de envases publicadas por farmacias y fabricantes. Si falta una coincidencia verificable, la ficha muestra **Sin foto**. Cuando se muestra un envase de otro laboratorio o mercado, la ficha lo identifica como **Envase referencial**. El origen de cada imagen está en el [registro de fuentes](public/catalogo/fuentes.json).
-- Al cobrar, elige **Boleta interna** o **Factura interna**. La factura solicita el RUT y los datos comerciales del receptor. Los comprobantes se mantienen en el historial y tienen un folio `FNP-` que puedes escribir o escanear con un lector USB compatible con Code 39.
+- Cada cobro emite una **Boleta interna**. Las facturas emitidas anteriormente se pueden consultar en el historial. Los comprobantes se mantienen en el historial y tienen un folio `FNP-` que puedes escribir o escanear con un lector USB compatible con Code 39.
 - En **Boletas y facturas** puedes buscar por folio, tipo o fechas, descargar el resultado en Excel y abrir un comprobante. Para imprimir, elige 58 u 80 mm y selecciona la impresora con ese tamaño de papel en el diálogo del navegador. Desde el mismo diálogo puedes guardar como PDF.
 - Los comprobantes son internos y carecen de validez tributaria. La emisión oficial requiere una integración habilitada por el SII.
 
+## Promoción 2x1 en belleza
+
+El punto de venta muestra los días programados y destaca el 2x1 cuando está activo. Inicialmente aplica los sábados y domingos, según la hora de Chile. El administrador puede cambiar los días o pausar la oferta en **Punto de Venta → Configurar 2x1**. Por cada par del mismo producto de belleza se cobra una unidad y ambas se descuentan del inventario.
+
 ## Envío de comprobantes por correo
 
-Abre el comprobante y usa **Enviar por correo** para indicar el destinatario. El mensaje incluye el folio, el detalle y los totales. El acceso al envío sigue los permisos del historial.
+Después del cobro, escribe el correo del cliente y pulsa **Enviar boleta**. También puedes enviarla desde el comprobante en el historial. La boleta se adjunta como PDF y el correo incluye un mensaje de FarmaNet Pro. Usa **Descargar PDF** para guardar la boleta. El acceso al envío y la descarga sigue los permisos del historial.
 
-Para habilitarlo, configura `MAIL_MAILER=smtp` y los valores `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` y `MAIL_FROM_ADDRESS` en el `.env` del servidor. Usa un remitente autorizado en tu proveedor. El puerto 587 usa STARTTLS y el 465 usa TLS implícito. Si la configuración está en caché, ejecuta `php artisan config:clear`. Con el transporte `log`, la pantalla indica que falta configurar el envío.
+Para habilitarlo, configura `MAIL_MAILER=smtp` y los valores `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` y `MAIL_FROM_ADDRESS` en el `.env` del servidor. Usa un remitente autorizado en tu proveedor. El puerto 587 usa STARTTLS y el 465 usa TLS implícito. Si la configuración está en caché, ejecuta `php artisan config:clear`. Para un remitente Gmail, usa `MAIL_HOST=smtp.gmail.com`, `MAIL_PORT=587` y la contraseña de aplicación de la cuenta remitente en `MAIL_PASSWORD`. El destinatario puede usar Gmail u otro proveedor. Con el transporte `log`, el formulario avisa que falta un remitente para el envío directo.
 
 En **Usuarios → Editar**, el administrador puede guardar el correo real de cada empleado. Los buzones y los alias se crean en el proveedor de correo de la organización.
 

@@ -3,7 +3,9 @@
 namespace App\Mail;
 
 use App\Models\Sale;
+use App\Services\ReceiptPdf;
 use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 
@@ -22,5 +24,26 @@ class ReceiptMail extends Mailable
             view: 'comprobantes.correo',
             with: ['sale' => $this->sale],
         );
+    }
+
+    public function attachments(): array
+    {
+        return [
+            Attachment::fromData(
+                fn () => app(ReceiptPdf::class)->render($this->sale),
+                $this->sale->folio_documento.'.pdf',
+            )->withMime('application/pdf'),
+        ];
+    }
+
+    public static function deliveryEnabled(): bool
+    {
+        $mailer = config('mail.mailers.'.config('mail.default'), []);
+        $transport = $mailer['transport'] ?? null;
+        if ($transport === 'smtp' && ($mailer['host'] ?? '') === 'smtp.gmail.com') {
+            return filled($mailer['password'] ?? null) || filled($mailer['url'] ?? null);
+        }
+
+        return in_array($transport, ['smtp', 'ses', 'postmark', 'sendmail'], true);
     }
 }

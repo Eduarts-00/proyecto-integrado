@@ -12,7 +12,7 @@
         .actions [aria-current], .actions button { background: #1e40af; border-color: #1e40af; color: white; cursor: pointer; }
         .receipt { width: min(100% - 2rem, 39rem); margin: 0 auto 2rem; padding: 1.5rem; background: white; border-radius: 8px; }
         .receipt-email { width: min(100% - 2rem, 39rem); margin: 0 auto 1rem; padding: .8rem 1rem; background: white; border: 1px solid #cbd5e1; border-radius: 8px; }
-        .receipt-email summary { cursor: pointer; color: #1e3a8a; font-weight: 650; }
+        .receipt-email h2 { margin: 0; color: #1e3a8a; font-size: 1rem; }
         .receipt-email form { margin-top: .7rem; }
         .receipt-email label { display: block; font-weight: 650; }
         .receipt-email-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .25rem; }
@@ -50,11 +50,12 @@
             <a href="{{ $sale->urlComprobante($width) }}"
                @if($paper === $width) aria-current="page" @endif>{{ $width }} mm</a>
         @endforeach
-        <button type="button" onclick="window.print()">Imprimir / Guardar PDF</button>
+        <button type="button" onclick="window.print()">Imprimir</button>
+        <a href="{{ URL::signedRoute('comprobantes.pdf', ['venta' => $sale]) }}">Descargar PDF</a>
     </nav>
 
-    <details class="receipt-email" @if(session('receipt_email_success') || session('receipt_email_error') || $errors->receiptEmail->any()) open @endif>
-        <summary>Enviar por correo</summary>
+    <section class="receipt-email" aria-labelledby="receipt-email-title">
+        <h2 id="receipt-email-title">Enviar por correo</h2>
         @if(session('receipt_email_success'))
             <p class="receipt-email-success" role="status">{{ session('receipt_email_success') }}</p>
         @endif
@@ -62,22 +63,8 @@
             <p class="receipt-email-error" role="alert">{{ session('receipt_email_error') }}</p>
         @endif
 
-        @if($emailEnabled)
-            <form method="post" action="{{ URL::signedRoute('comprobantes.email', ['venta' => $sale, 'papel' => $paper]) }}">
-                @csrf
-                <label for="receipt-email-address">Correo del destinatario</label>
-                <div class="receipt-email-controls">
-                    <input id="receipt-email-address" name="email" type="email" autocomplete="off" maxlength="254" required>
-                    <button type="submit">Enviar comprobante</button>
-                </div>
-                @error('email', 'receiptEmail')
-                    <p class="receipt-email-error" role="alert">{{ $message }}</p>
-                @enderror
-            </form>
-        @else
-            <p>El envío está pendiente de configurar un proveedor de correo.</p>
-        @endif
-    </details>
+        @include('comprobantes.formulario-correo')
+    </section>
 
     <main class="receipt">
         @include('comprobantes.detalle')

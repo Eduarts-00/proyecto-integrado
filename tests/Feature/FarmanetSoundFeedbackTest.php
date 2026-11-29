@@ -19,7 +19,12 @@ class FarmanetSoundFeedbackTest extends TestCase
         $this->get(route('login'))
             ->assertOk()
             ->assertSee('id="farmanet-intro"', false)
-            ->assertSee('audio/farmanet-welcome.wav');
+            ->assertSee('audio/farmanet-welcome.wav')
+            ->assertSee(route('login.csrf'));
+
+        $this->getJson(route('login.csrf'))->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonPath('token', session()->token());
 
         $this->from(route('login'))->post(route('login.submit'), [
             'rut' => $seller->rut,
@@ -67,7 +72,8 @@ class FarmanetSoundFeedbackTest extends TestCase
             ->assertSessionHas('boleta_emitida')
             ->assertSessionHas('ui_chime', 'sale');
 
-        $this->get(route('pos.index'))->assertOk()->assertSee('data-event="sale"', false);
+        $this->get(route('pos.index'))->assertOk()->assertSee('data-event="sale"', false)
+            ->assertSee('Correo del cliente')->assertSee('Enviar boleta')->assertSee('Descargar PDF');
         $this->get(route('pos.index'))->assertOk()->assertDontSee('data-event="sale"', false);
     }
 }
