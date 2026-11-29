@@ -16,7 +16,7 @@ class ExampleTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * CP-01: Ordenamiento de Lotes FEFO (First Expired, First Out).
+     * CP-01: Ordenamiento de Lotes FEFO (Primero en Vencer, Primero en Salir).
      * Medicamento con 3 lotes: L1 (vence en 30d), L2 (vence en 10d), L3 (vence en 60d).
      * getFefoBatch() debe retornar L2 en primer lugar y descontar en orden FEFO.
      */

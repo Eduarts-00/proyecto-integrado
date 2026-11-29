@@ -155,6 +155,6 @@ Route::middleware(['auth'])->group(function () {
     });
 });
 
-// Ruta comodín (Fallback): cualquier URL inexistente redirige limpiamente al inicio sin exponer pantallas 404
+// Ruta comodín de respaldo: cualquier dirección inexistente redirige limpiamente al inicio sin exponer pantallas 404
 Route::fallback(fn () => redirect()->route('login'));
 

@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * ============================================================================
  * Representa cada remesa o lote físico de un medicamento ubicado en 'BODEGA'
  * o 'VITRINA'. Implementa los cálculos de días restantes y el semáforo sanitario
- * bajo la metodología FEFO (First Expired, First Out).
+ * bajo la metodología FEFO (Primero en Vencer, Primero en Salir).
  */
 class Batch extends Model
 {

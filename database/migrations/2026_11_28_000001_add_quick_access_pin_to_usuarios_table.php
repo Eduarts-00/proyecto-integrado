@@ -8,6 +8,9 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
+    /**
+     * Agrega las columnas `acceso_rapido` y `pin_acceso` a la tabla `usuarios` para el cambio de turno por PIN.
+     */
     public function up(): void
     {
         if (! Schema::hasTable('usuarios')) {

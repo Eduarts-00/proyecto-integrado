@@ -46,7 +46,7 @@ class SanitizeAndSecureMiddleware
         // 2. Continúa hacia el controlador y obtiene la respuesta generada
         $response = $next($request);
 
-        // 3. Agrega cabeceras de seguridad recomendadas por OWASP contra Clickjacking y MIME sniffing
+        // 3. Agrega cabeceras de seguridad recomendadas por OWASP contra secuestro de clics e interpretación errónea de tipos MIME
         $response->headers->set('X-Content-Type-Options', 'nosniff');
         $response->headers->set('X-Frame-Options', 'SAMEORIGIN');
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');

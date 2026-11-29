@@ -10,18 +10,25 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 
+/**
+ * ============================================================================
+ * PROVEEDOR DE SERVICIOS PRINCIPAL: AppServiceProvider
+ * ============================================================================
+ * Inicializa las políticas de autorización (Gates RBAC) y verifica al arranque
+ * la compatibilidad de columnas de acceso rápido en la tabla de usuarios.
+ */
 class AppServiceProvider extends ServiceProvider
 {
     /**
-     * Register any application services.
+     * BLOQUE 1: Registro de servicios en el contenedor de inyección de dependencias.
      */
     public function register(): void
     {
-        //
+        // Sin servicios adicionales requeridos en el registro inicial
     }
 
     /**
-     * Bootstrap any application services.
+     * BLOQUE 2: Arranque de servicios y definición de compuertas de permisos (Gates RBAC).
      */
     public function boot(): void
     {

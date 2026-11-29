@@ -33,7 +33,7 @@ return new class extends Migration
     }
 
     /**
-     * Reverse the migrations.
+     * Revierte la migración eliminando la columna booleana `activo`.
      */
     public function down(): void
     {

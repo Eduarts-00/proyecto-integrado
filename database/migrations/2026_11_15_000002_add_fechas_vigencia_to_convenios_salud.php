@@ -7,6 +7,9 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
+    /**
+     * Agrega las columnas `fecha_inicio` y `fecha_fin` para controlar la vigencia de los convenios de salud.
+     */
     public function up(): void
     {
         if (Schema::hasTable('convenios_salud')) {

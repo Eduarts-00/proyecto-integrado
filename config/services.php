@@ -1,19 +1,14 @@
 <?php
 
+/**
+ * ============================================================================
+ * CONFIGURACIÓN DE SERVICIOS EXTERNOS (config/services.php)
+ * ============================================================================
+ */
+
 return [
 
-    /*
-    |--------------------------------------------------------------------------
-    | Third Party Services
-    |--------------------------------------------------------------------------
-    |
-    | This file is for storing the credentials for third party services such
-    | as Mailgun, Postmark, AWS and more. This file provides the de facto
-    | location for this type of information, allowing packages to have
-    | a conventional file to locate the various service credentials.
-    |
-    */
-
+    // Credenciales opcionales para integraciones externas (Postmark, AWS SES, Slack)
     'postmark' => [
         'token' => env('POSTMARK_TOKEN'),
     ],

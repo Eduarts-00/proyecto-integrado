@@ -14,7 +14,7 @@ use RuntimeException;
  * SERVICIO DE DOMINIO LOGÍSTICO: InventoryService (Motor FEFO y Control de Stock)
  * ============================================================================
  * Aísla toda la lógica de inventario farmacéutico:
- * - BLOQUE 1: Búsqueda y descuento automático por regla FEFO (First Expired, First Out)
+ * - BLOQUE 1: Búsqueda y descuento automático por regla FEFO (Primero en Vencer, Primero en Salir)
  *   con bloqueo pesimista SQL (lockForUpdate) para evitar condiciones de carrera.
  * - BLOQUE 2: Recepción de remesas (lotes) y traspasos entre Bodega y Vitrina.
  * - BLOQUE 3: Baja sanitaria por caducidad o merma (D.S. N° 466 ISP).

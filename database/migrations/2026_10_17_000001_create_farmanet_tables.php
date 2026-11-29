@@ -7,7 +7,8 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Ejecuta la migración principal creando las tablas del dominio farmacéutico:
+     * medicamentos, inventario_lotes, convenios_salud, ventas, detalle_venta y libro_control_isp.
      */
     public function up(): void
     {
@@ -158,7 +159,7 @@ return new class extends Migration
     }
 
     /**
-     * Reverse the migrations.
+     * Revierte la migración eliminando las tablas del dominio farmacéutico.
      */
     public function down(): void
     {

@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Ejecuta la migración creando las tablas de roles, usuarios, tokens y sesiones.
      */
     public function up(): void
     {
@@ -55,7 +55,7 @@ return new class extends Migration
     }
 
     /**
-     * Reverse the migrations.
+     * Revierte la migración eliminando las tablas en orden inverso de dependencia.
      */
     public function down(): void
     {

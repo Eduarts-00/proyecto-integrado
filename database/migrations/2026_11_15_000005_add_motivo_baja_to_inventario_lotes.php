@@ -6,6 +6,9 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
+    /**
+     * Agrega las columnas `motivo_baja` y `fecha_baja` a la tabla `inventario_lotes` (D.S. N° 466 ISP).
+     */
     public function up(): void
     {
         if (Schema::hasTable('inventario_lotes')) {

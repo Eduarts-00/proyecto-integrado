@@ -11,13 +11,13 @@ use Illuminate\Support\Facades\Storage;
  * ============================================================================
  * Gestiona la bitácora inmutable de eventos del sistema (inicios de sesión,
  * cambios de turno por PIN, modificaciones de inventario/usuarios y firmas ISP).
- * Implementa encadenamiento criptográfico SHA-256 (Hash Chaining) donde cada
- * registro incluye el hash del bloque anterior ('previous_hash').
+ * Implementa encadenamiento criptográfico SHA-256 donde cada registro incluye
+ * el sello del bloque anterior ('previous_hash').
  */
 class AuditLogService
 {
     /* ------------------------------------------------------------------------
-     * BLOQUE 1: Configuración del Archivo Documental JSON (Producción vs Testing)
+     * BLOQUE 1: Configuración del Archivo Documental JSON (Producción vs Pruebas)
      * ------------------------------------------------------------------------ */
     private const COLLECTION_PATH = 'mongodb_audit_logs.json';
     private const TESTING_COLLECTION_PATH = 'mongodb_audit_logs_testing.json';

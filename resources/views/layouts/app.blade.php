@@ -47,7 +47,7 @@
         ];
     @endphp
 
-    <!-- Barra superior Mobile -->
+    <!-- Barra Superior para Dispositivos Móviles -->
     <div class="lg:hidden bg-[#0F172A] text-white px-4 py-3 flex items-center justify-between border-b border-slate-800">
         <div class="flex items-center gap-2.5">
             <span class="w-8 h-8 rounded-lg bg-[#1E40AF] flex items-center justify-center font-bold text-sm">Rx</span>
@@ -72,10 +72,10 @@
         </div>
     </div>
 
-    <!-- Sidebar -->
+    <!-- Barra Lateral de Navegación (Menú Principal) -->
     <aside id="sidebar-menu" class="hidden lg:flex flex-col w-full lg:w-64 lg:sticky lg:top-0 lg:h-screen bg-[#0F172A] text-white shrink-0 justify-between border-r border-slate-800 overflow-y-auto">
         <div>
-            <!-- Brand Header -->
+            <!-- Encabezado Institucional de Marca -->
             <div class="p-5 flex items-center gap-3 border-b border-slate-800/80">
                 <div class="w-9 h-9 rounded-lg bg-[#1E40AF] flex items-center justify-center font-extrabold text-white shadow-inner">
                     Rx
@@ -232,7 +232,7 @@
 
     <!-- Contenedor Principal -->
     <div class="flex-1 flex flex-col min-w-0">
-        <!-- Top Status Bar (Fija arriba con Alertas Globales de Recetas ISP, Control de Stock, FEFO y Cerrar Sesión) -->
+        <!-- Barra de Estado Superior (Fija arriba con Alertas Globales de Recetas ISP, Control de Stock, FEFO y Cerrar Sesión) -->
         <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
             <div class="flex items-center gap-3">
                 <span class="inline-flex items-center gap-1.5 text-emerald-600 font-medium">
@@ -350,7 +350,7 @@
             </div>
         </header>
 
-        <!-- Flash Alerts -->
+        <!-- Alertas y Notificaciones de Estado de la Sesión -->
         <div class="px-6 pt-4 space-y-2">
             @if(session('success'))
                 <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium flex items-center justify-between">

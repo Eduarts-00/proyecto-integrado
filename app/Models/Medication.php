@@ -20,7 +20,7 @@ class Medication extends Model
     use HasFactory;
 
     /* ------------------------------------------------------------------------
-     * BLOQUE 1: Configuración de Tabla, Campos y Conversión de Tipos (Casts)
+     * BLOQUE 1: Configuración de Tabla, Campos y Conversión de Tipos de Datos
      * ------------------------------------------------------------------------ */
     protected $table = 'medicamentos';
     protected $primaryKey = 'id_medicamento';

@@ -1,33 +1,19 @@
 <?php
 
+/**
+ * ============================================================================
+ * CONFIGURACIÓN DE DISCOS DE ALMACENAMIENTO (config/filesystems.php)
+ * ============================================================================
+ * El disco 'local' (storage/app) se utiliza para resguardar la colección
+ * documental de auditoría forense (mongodb_audit_logs.json).
+ */
+
 return [
 
-    /*
-    |--------------------------------------------------------------------------
-    | Default Filesystem Disk
-    |--------------------------------------------------------------------------
-    |
-    | Here you may specify the default filesystem disk that should be used
-    | by the framework. The "local" disk, as well as a variety of cloud
-    | based disks are available to your application for file storage.
-    |
-    */
-
+    // BLOQUE 1: Disco de almacenamiento predeterminado
     'default' => env('FILESYSTEM_DISK', 'local'),
 
-    /*
-    |--------------------------------------------------------------------------
-    | Filesystem Disks
-    |--------------------------------------------------------------------------
-    |
-    | Below you may configure as many filesystem disks as necessary, and you
-    | may even configure multiple disks for the same driver. Examples for
-    | most supported storage drivers are configured here for reference.
-    |
-    | Supported Drivers: "local", "ftp", "sftp", "s3"
-    |
-    */
-
+    // BLOQUE 2: Definición de discos locales y en la nube (S3)
     'disks' => [
 
         'local' => [
@@ -58,17 +44,7 @@ return [
 
     ],
 
-    /*
-    |--------------------------------------------------------------------------
-    | Symbolic Links
-    |--------------------------------------------------------------------------
-    |
-    | Here you may configure the symbolic links that will be created when the
-    | `storage:link` Artisan command is executed. The array keys should be
-    | the locations of the links and the values should be their targets.
-    |
-    */
-
+    // BLOQUE 3: Enlaces simbólicos públicos
     'links' => [
         public_path('storage') => storage_path('app/public'),
     ],

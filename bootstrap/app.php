@@ -12,6 +12,15 @@ use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
+/**
+ * ============================================================================
+ * ARCHIVO DE ARRANQUE DEL NÚCLEO (bootstrap/app.php) — FARMANET PRO
+ * ============================================================================
+ * Configura los 3 pilares de inicialización de la aplicación:
+ * - BLOQUE 1 (withRouting): Archivos de rutas web, comandos de consola y chequeo de salud.
+ * - BLOQUE 2 (withMiddleware): Sanitización global anti-XSS y alias 'role' para RBAC.
+ * - BLOQUE 3 (withExceptions): Blindaje de errores de base de datos para no exponer SQL.
+ */
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
