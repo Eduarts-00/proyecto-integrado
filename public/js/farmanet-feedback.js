@@ -1,99 +1,116 @@
 (() => {
     const audio = document.getElementById('farmanet-chime');
+    const welcome = document.getElementById('farmanet-welcome-chime');
     const intro = document.getElementById('farmanet-intro');
     const toggles = document.querySelectorAll('[data-farmanet-sound-toggle]');
     const preferenceKey = 'farmanet:sound-muted';
     const introKey = 'farmanet:intro-shown';
+    const introVersion = '2';
+    const introDuration = 1100;
     const confirmation = ['login', 'sale'].includes(audio.dataset.event) ? audio.dataset.event : null;
 
     let muted = false;
-    let pending = null;
     try {
         muted = localStorage.getItem(preferenceKey) === '1';
     } catch {
-        // The control remains available for this page if storage is blocked.
+        // The confirmation preference remains available for this page.
     }
 
     function setMuted(value) {
         muted = value;
-        if (muted) {
-            audio.pause();
-            pending = null;
-        }
+        if (muted) audio.pause();
+
         for (const toggle of toggles) {
             toggle.setAttribute('aria-pressed', String(!muted));
-            toggle.querySelector('[data-sound-icon]').textContent = muted ? '🔇' : '🔊';
         }
     }
 
-    function play(name) {
-        if (muted) return Promise.resolve(false);
+    function playConfirmation() {
+        if (!confirmation || muted) return;
 
-        audio.src = audio.dataset[name];
+        audio.src = audio.dataset[confirmation];
         audio.volume = .55;
-        return audio.play().then(() => true, () => false);
-    }
+        void audio.play().catch(error => {
+            if (error.name !== 'NotAllowedError' || muted) return;
 
-    function rememberMuted(value) {
-        setMuted(value);
-        try {
-            localStorage.setItem(preferenceKey, muted ? '1' : '0');
-        } catch {
-            // Saving is optional. Playback and the current choice still work.
-        }
-    }
+            const listeners = new AbortController();
+            const options = { capture: true, signal: listeners.signal };
+            function retry(event) {
+                if (event.target.closest?.('[data-farmanet-sound-toggle]')) return;
+                if (navigator.userActivation?.isActive === false) return;
 
-    function playPending(event) {
-        if (!pending || event.target.closest?.('[data-farmanet-sound-toggle]')) return;
-        const sound = pending;
-        pending = null;
-        void play(sound);
+                listeners.abort();
+                if (!muted) void audio.play().catch(() => {});
+            }
+            document.addEventListener('click', retry, options);
+            document.addEventListener('keydown', retry, options);
+        });
     }
 
     setMuted(muted);
     for (const toggle of toggles) {
         toggle.hidden = false;
-        toggle.addEventListener('click', () => rememberMuted(!muted));
+        toggle.addEventListener('click', () => {
+            setMuted(!muted);
+            try {
+                localStorage.setItem(preferenceKey, muted ? '1' : '0');
+            } catch {
+                // The current confirmation preference still applies.
+            }
+        });
     }
 
-    let showIntro = false;
-    if (typeof intro.showModal === 'function') {
+    let introSeen = false;
+    try {
+        introSeen = sessionStorage.getItem(introKey) === introVersion;
+    } catch {
+        // Play the welcome even when session storage is unavailable.
+    }
+
+    if (introSeen || typeof intro.showModal !== 'function') {
+        playConfirmation();
+        return;
+    }
+
+    const action = intro.querySelector('.farmanet-intro-action');
+    const continueButton = action.querySelector('button');
+    const closeIntro = () => {
+        if (intro.open) intro.close();
+    };
+    const showContinue = () => {
+        action.hidden = false;
+        continueButton.focus();
+    };
+
+    intro.addEventListener('cancel', event => event.preventDefault());
+    intro.addEventListener('close', () => {
         try {
-            showIntro = !sessionStorage.getItem(introKey);
-            if (showIntro) sessionStorage.setItem(introKey, '1');
+            sessionStorage.setItem(introKey, introVersion);
         } catch {
-            // Avoid repeating the intro on every navigation if storage is blocked.
+            // The intro can still close when session storage is unavailable.
         }
-    }
+        playConfirmation();
+    }, { once: true });
 
-    if (showIntro) {
-        const primary = intro.querySelector('[data-intro-sound]');
-        const sound = confirmation ?? 'welcome';
-        const closeIntro = () => {
-            if (intro.open) intro.close();
-        };
+    intro.showModal();
+    welcome.volume = .55;
 
-        primary.addEventListener('click', () => {
-            void play(sound);
-            closeIntro();
-        });
+    const playbackTimeout = setTimeout(showContinue, 2000);
+    continueButton.addEventListener('click', () => {
+        continueButton.disabled = true;
+        void welcome.play().catch(() => {});
+        setTimeout(closeIntro, introDuration);
+    }, { once: true });
 
-        intro.showModal();
-        if (muted) {
-            setTimeout(closeIntro, 1200);
+    void welcome.play().then(() => {
+        clearTimeout(playbackTimeout);
+        setTimeout(closeIntro, introDuration);
+    }, error => {
+        clearTimeout(playbackTimeout);
+        if (error.name === 'NotAllowedError') {
+            showContinue();
         } else {
-            void play(sound).then(played => {
-                if (!intro.open) return;
-                if (!played) primary.hidden = false;
-                setTimeout(closeIntro, played ? 1400 : 5500);
-            });
+            setTimeout(closeIntro, introDuration);
         }
-    } else if (confirmation && !muted) {
-        void play(confirmation).then(played => {
-            if (played || muted) return;
-            pending = confirmation;
-            document.addEventListener('click', playPending, true);
-            document.addEventListener('keydown', playPending, true);
-        });
-    }
+    });
 })();
