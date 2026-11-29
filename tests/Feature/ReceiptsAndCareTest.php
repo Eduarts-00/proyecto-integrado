@@ -60,12 +60,13 @@ class ReceiptsAndCareTest extends TestCase
 
         $result = $this->postJson(route('pos.checkout'), $payload)->assertOk()->assertJsonMissingPath('venta.receptor_documento');
         $sale = Sale::findOrFail($result->json('venta.id_venta'));
+        $result->assertJsonPath('comprobante_url', $sale->urlComprobante());
         $this->assertSame('FACTURA', $sale->tipo_documento);
         $this->assertSame(0.0, $sale->descuento_total);
         $this->assertSame($shampoo->nombre_comercial, $sale->detalles()->sole()->nombre_producto);
         $this->assertStringNotContainsString('Comercio de prueba', DB::table('ventas')->where('id_venta', $sale->getKey())->value('receptor_documento'));
 
-        $this->get(route('comprobantes.show', ['venta' => $sale, 'papel' => 58]))
+        $this->get($sale->urlComprobante(58))
             ->assertOk()
             ->assertSee('Factura interna ' . $sale->folio_documento)
             ->assertSee('Código de barras ' . $sale->folio_documento)
@@ -88,8 +89,27 @@ class ReceiptsAndCareTest extends TestCase
         }
 
         $pharmacist = User::where('email', 'carlos.vega@farmanet.cl')->firstOrFail();
-        $this->actingAs($pharmacist)->get(route('comprobantes.show', $sale))->assertRedirect(route('login'));
+        $this->actingAs($pharmacist)->get($sale->urlComprobante())->assertRedirect(route('login'));
         $this->get(route('comprobantes.index', ['documento' => 'FACTURA']))->assertOk()->assertDontSee($sale->folio_documento);
+    }
+
+    public function test_receipt_links_reject_changed_folios_even_for_administrators(): void
+    {
+        $this->seed();
+        $admin = User::where('rut', '10.111.222-3')->firstOrFail();
+        [$original, $other] = Sale::orderBy('id_venta')->take(2)->get();
+        $originalUrl = $original->urlComprobante();
+        $alteredUrl = str_replace(
+            "/comprobantes/{$original->getKey()}?",
+            "/comprobantes/{$other->getKey()}?",
+            $originalUrl
+        );
+
+        $this->actingAs($admin);
+        $this->get($originalUrl)->assertOk()->assertSee($original->folio_documento);
+        $this->get($other->urlComprobante())->assertOk()->assertSee($other->folio_documento);
+        $this->get(route('comprobantes.show', $other))->assertForbidden();
+        $this->get($alteredUrl)->assertForbidden();
     }
 
     public function test_configured_https_redirect_uses_the_application_host_and_trusts_only_the_configured_proxy(): void

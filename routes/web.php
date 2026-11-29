@@ -68,7 +68,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/pos', [SaleController::class, 'index'])->middleware('throttle:60,1')->name('pos.index');
         Route::get('/comprobantes', [ReceiptController::class, 'index'])->name('comprobantes.index');
         Route::get('/comprobantes/exportar', [ReceiptController::class, 'export'])->middleware('throttle:10,1')->name('comprobantes.export');
-        Route::get('/comprobantes/{venta}', [ReceiptController::class, 'show'])->whereNumber('venta')->name('comprobantes.show');
+        Route::get('/comprobantes/{venta}', [ReceiptController::class, 'show'])->whereNumber('venta')
+            ->middleware('signed')
+            ->name('comprobantes.show');
         Route::post('/pos/add', [SaleController::class, 'addItem'])->middleware('throttle:60,1')->name('pos.add');
         Route::patch('/pos/item/{idMedicamento}', [SaleController::class, 'updateItemQuantity'])->whereNumber('idMedicamento')->name('pos.update_qty');
         Route::delete('/pos/remove/{idMedicamento}', [SaleController::class, 'removeItem'])->whereNumber('idMedicamento')->name('pos.remove');

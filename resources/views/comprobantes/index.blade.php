@@ -58,7 +58,7 @@
                         <td class="px-4 py-3">{{ $sale->nombre_documento }}</td>
                         <td class="px-4 py-3">{{ $sale->usuario?->nombre_completo ?? '—' }}</td>
                         <td class="px-4 py-3 font-bold">${{ number_format($sale->total, 0, ',', '.') }}</td>
-                        <td class="px-4 py-3"><a class="font-bold text-blue-800 underline" href="{{ route('comprobantes.show', $sale) }}">Ver e imprimir</a></td>
+                        <td class="px-4 py-3"><a class="font-bold text-blue-800 underline" href="{{ $sale->urlComprobante() }}">Ver e imprimir</a></td>
                     </tr>
                 @empty
                     <tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">No hay comprobantes que coincidan con la búsqueda.</td></tr>

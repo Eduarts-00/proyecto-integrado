@@ -38,7 +38,7 @@
         <a href="{{ route('comprobantes.index') }}">Historial</a>
         <a href="{{ route('pos.index') }}">Punto de venta</a>
         @foreach([58, 80] as $width)
-            <a href="{{ route('comprobantes.show', ['venta' => $sale, 'papel' => $width]) }}"
+            <a href="{{ $sale->urlComprobante($width) }}"
                @if($paper === $width) aria-current="page" @endif>{{ $width }} mm</a>
         @endforeach
         <button type="button" onclick="window.print()">Imprimir / Guardar PDF</button>

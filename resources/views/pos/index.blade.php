@@ -566,7 +566,7 @@
                     <div><strong>Total Pagado:</strong> <span class="font-mono-code font-bold">${{ number_format($boleta->total, 0, ',', '.') }}</span></div>
                 </div>
                 <a class="inline-block rounded-lg bg-emerald-800 px-3 py-2 font-bold text-white"
-                   href="{{ route('comprobantes.show', $boleta) }}">Ver e imprimir comprobante</a>
+                   href="{{ $boleta->urlComprobante() }}">Ver e imprimir comprobante</a>
             </div>
         @endif
     </div>

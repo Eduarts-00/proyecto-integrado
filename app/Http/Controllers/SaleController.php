@@ -446,7 +446,7 @@ class SaleController extends Controller
                     'status' => 'ok',
                     'message' => 'Boleta emitida exitosamente.',
                     'venta' => $venta,
-                    'comprobante_url' => route('comprobantes.show', $venta),
+                    'comprobante_url' => $venta->urlComprobante(),
                 ], 200);
             }
 

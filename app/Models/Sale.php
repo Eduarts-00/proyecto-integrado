@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\URL;
 
 /**
  * ============================================================================
@@ -75,6 +76,17 @@ class Sale extends Model
     public function getFolioDocumentoAttribute(): string
     {
         return 'FNP-' . str_pad((string) $this->getKey(), 6, '0', STR_PAD_LEFT);
+    }
+
+    public function urlComprobante(?int $papel = null): string
+    {
+        $parameters = ['venta' => $this];
+
+        if ($papel !== null) {
+            $parameters['papel'] = $papel;
+        }
+
+        return URL::signedRoute('comprobantes.show', $parameters);
     }
 
     public function getNombreDocumentoAttribute(): string
