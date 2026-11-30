@@ -58,7 +58,7 @@ class DatabaseSeeder extends Seeder
         $qf = User::create([
             'id_rol' => $rolQf->id_rol,
             'rut' => '11.222.333-4',
-            'nombre_completo' => 'Dr. Carlos Vega',
+            'nombre_completo' => 'Químico Carlos Vega',
             'email' => 'carlos.vega@farmanet.cl',
             'password_hash' => Hash::make('Password123!'),
             'pin_qf' => Hash::make('4421'),

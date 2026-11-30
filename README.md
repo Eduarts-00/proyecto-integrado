@@ -26,7 +26,7 @@
 | Rol Institucional | Nombre | RUN | Contraseña | PIN Q.F. |
 | :--- | :--- | :--- | :--- | :--- |
 | **Vendedor (POS)** | Ana Torres | `12.345.678-5` | `Password123!` | — |
-| **Químico Farmacéutico** | Dr. Carlos Vega | `11.222.333-4` | `Password123!` | `4421` |
+| **Químico Farmacéutico** | Químico Carlos Vega | `11.222.333-4` | `Password123!` | `4421` |
 | **Bodeguero (FEFO)** | Luis Pinto | `15.432.876-5` | `Password123!` | — |
 | **Administrador General** | María Salinas | `10.111.222-3` | `Password123!` | — |
 

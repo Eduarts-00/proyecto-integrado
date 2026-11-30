@@ -353,7 +353,7 @@ class ReceiptsAndCareTest extends TestCase
         $this->actingAs($admin)
             ->post(route('usuarios.store'), [
                 'rut' => '16.234.890-6',
-                'nombre_completo' => 'Dra. Camila Fuentes',
+                'nombre_completo' => 'Camila Fuentes',
                 'email' => 'camila.fuentes@farmanet.cl',
                 'id_rol' => $rolQf->id_rol,
                 'acceso_rapido' => 1,
@@ -438,7 +438,7 @@ class ReceiptsAndCareTest extends TestCase
         $this->seed();
 
         $usuario1 = User::where('rut', '12.345.678-5')->firstOrFail(); // Ana Torres
-        $usuario2 = User::where('rut', '11.222.333-4')->firstOrFail(); // Dr. Carlos Vega
+        $usuario2 = User::where('rut', '11.222.333-4')->firstOrFail(); // Químico Carlos Vega
 
         // 1. Usuario 1 cambia la URL a /perfil/{id_usuario_2} -> Bloqueado por Anti-IDOR
         $this->actingAs($usuario1)

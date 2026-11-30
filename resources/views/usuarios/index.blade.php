@@ -481,7 +481,7 @@
             </div>
             <div>
                 <label class="block font-bold text-slate-700 mb-1">Nombre Completo</label>
-                <input type="text" name="nombre_completo" value="{{ $reopenNuevoUsuario ? old('nombre_completo') : '' }}" required placeholder="Ej: Dra. Camila Fuentes"
+                <input type="text" name="nombre_completo" value="{{ $reopenNuevoUsuario ? old('nombre_completo') : '' }}" required placeholder="Ej: Camila Fuentes"
                        minlength="3" maxlength="80"
                        class="w-full px-3 py-2 rounded-lg border {{ ($reopenNuevoUsuario && $errors->has('nombre_completo')) ? '!border-red-500 !bg-red-50/50 !text-red-900' : 'border-slate-300' }}">
                 @if($reopenNuevoUsuario && $errors->has('nombre_completo'))
