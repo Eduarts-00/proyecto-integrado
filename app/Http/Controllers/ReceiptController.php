@@ -6,6 +6,7 @@ use App\Mail\ReceiptMail;
 use App\Models\Sale;
 use App\Services\AuditLogService;
 use App\Services\ExcelExportService;
+use App\Services\InvoiceDelivery;
 use App\Services\ReceiptPdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -76,7 +77,7 @@ class ReceiptController extends Controller
         }
 
         if (! ReceiptMail::deliveryEnabled()) {
-            return $redirect->with('receipt_email_error', 'El remitente de FarmaNet Pro aún no está configurado. Puedes descargar la boleta en PDF.');
+            return $redirect->with('receipt_email_error', 'El remitente de FarmaNet Pro aún no está configurado. Puedes descargar el comprobante en PDF.');
         }
 
         try {
@@ -90,6 +91,23 @@ class ReceiptController extends Controller
         ], $request->user());
 
         return $redirect->with('receipt_email_success', 'Comprobante enviado por correo.');
+    }
+
+    public function retryInvoiceEmail(
+        Request $request,
+        int $venta,
+        AuditLogService $auditLogService,
+        InvoiceDelivery $delivery,
+    ): RedirectResponse {
+        $sale = $this->receipt($request, $venta, $auditLogService);
+        abort_unless($sale->tipo_documento === 'FACTURA' && $sale->estado_envio_factura !== null, 404);
+
+        $paper = $request->query('papel') === '58' ? 58 : 80;
+        $redirect = redirect()->to($sale->urlComprobante($paper));
+
+        return $delivery->send($sale)
+            ? $redirect
+            : $redirect->with('invoice_delivery_error', 'El envío sigue pendiente. Revisa el correo de la farmacia e inténtalo nuevamente.');
     }
 
     private function receipt(Request $request, int $venta, AuditLogService $auditLogService): Sale

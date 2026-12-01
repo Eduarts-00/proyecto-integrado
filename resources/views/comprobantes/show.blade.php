@@ -66,6 +66,21 @@
         @include('comprobantes.formulario-correo')
     </section>
 
+    @if($sale->estado_envio_factura !== null)
+        <section class="receipt-email" aria-labelledby="invoice-delivery-title">
+            <h2 id="invoice-delivery-title">Copia para administración</h2>
+            @if($sale->estado_envio_factura === 'ENVIADA')
+                <p class="receipt-email-success" role="status">Factura enviada al correo del administrador.</p>
+            @else
+                <p class="receipt-email-error" role="status">{{ session('invoice_delivery_error', 'Envío al administrador pendiente.') }}</p>
+                <form method="post" action="{{ URL::signedRoute('comprobantes.factura.email', ['venta' => $sale, 'papel' => $paper]) }}">
+                    @csrf
+                    <button type="submit">Reintentar envío al administrador</button>
+                </form>
+            @endif
+        </section>
+    @endif
+
     <main class="receipt">
         @include('comprobantes.detalle')
 

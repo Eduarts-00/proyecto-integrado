@@ -11,6 +11,8 @@ return [
     // BLOQUE 1: Transporte de correo predeterminado
     'default' => env('MAIL_MAILER', 'log'),
 
+    'invoice_recipient' => env('MAIL_INVOICE_RECIPIENT'),
+
     // BLOQUE 2: Servidores de transporte disponibles (SMTP, SES, Sendmail, Log)
     'mailers' => [
 

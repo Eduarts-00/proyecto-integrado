@@ -160,12 +160,13 @@ class SaleService
         User $vendedor,
         ?int $idConvenio = null,
         ?array $autorizacionIsp = null,
+        ?array $receptorFactura = null,
     ): Sale {
         if (empty($items)) {
             throw new RuntimeException('El carro de compras está vacío.', 422);
         }
 
-        return DB::transaction(function () use ($items, $vendedor, $idConvenio, $autorizacionIsp) {
+        return DB::transaction(function () use ($items, $vendedor, $idConvenio, $autorizacionIsp, $receptorFactura) {
             $requiereControlIsp = false;
             $itemsConModelo = [];
 
@@ -241,7 +242,9 @@ class SaleService
                 'iva' => $liquidacion['iva'],
                 'total' => $liquidacion['total'],
                 'estado' => 'COMPLETADA',
-                'tipo_documento' => 'BOLETA',
+                'tipo_documento' => $receptorFactura ? 'FACTURA' : 'BOLETA',
+                'receptor_documento' => $receptorFactura,
+                'estado_envio_factura' => $receptorFactura ? 'PENDIENTE' : null,
             ]);
 
             foreach ($itemsConModelo as ['medicamento' => $med, 'cantidad' => $cantidad]) {

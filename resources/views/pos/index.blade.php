@@ -574,7 +574,7 @@
                 @if(empty($cartDetailed))
                     <button type="button" disabled
                             class="w-full py-3 px-4 rounded-xl bg-slate-200 text-slate-400 font-bold text-xs cursor-not-allowed">
-                        Cobrar y emitir boleta
+                        Cobrar y emitir comprobante
                     </button>
                 @elseif($hasControlledItems && !$allControlledAuthorized)
                     <button type="button" onclick="document.getElementById('modal-qf-pin').classList.remove('hidden')"
@@ -584,9 +584,10 @@
                 @else
                     <form action="{{ route('pos.checkout') }}" method="POST" class="space-y-3">
                         @csrf
+                        @include('pos.checkout-document')
                         <button type="submit"
                                 class="w-full py-3 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition">
-                            Cobrar y emitir boleta
+                            Cobrar y emitir comprobante
                         </button>
                     </form>
                 @endif
@@ -611,9 +612,6 @@
                    href="{{ $boleta->urlComprobante() }}">Ver e imprimir comprobante</a>
                 <a class="inline-block px-2 py-2 font-bold text-blue-800 underline"
                    href="{{ URL::signedRoute('comprobantes.pdf', ['venta' => $boleta]) }}">Descargar PDF</a>
-                <div class="mt-3 border-t border-emerald-200 pt-3">
-                    @include('comprobantes.formulario-correo', ['sale' => $boleta, 'paper' => 80])
-                </div>
             </div>
         @endif
     </div>
@@ -691,8 +689,7 @@
                 </div>
             </div>
 
-            @if($hasControlledItems && !$allControlledAuthorized)
-            @endif
+            @include('pos.checkout-document')
 
             <div class="flex justify-end gap-2 pt-2">
                 <button type="button" onclick="document.getElementById('modal-qf-pin').classList.add('hidden')"
@@ -1078,6 +1075,18 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
+        document.querySelectorAll('[data-checkout-document]').forEach(section => {
+            const selector = section.querySelector('select');
+            const fields = section.querySelector('[data-invoice-fields]');
+            function updateInvoiceFields() {
+                const invoice = selector.value === 'FACTURA';
+                fields.disabled = !invoice;
+                fields.hidden = !invoice;
+            }
+            selector.addEventListener('change', updateInvoiceFields);
+            window.addEventListener('pageshow', updateInvoiceFields);
+            updateInvoiceFields();
+        });
         const searchInput = document.getElementById('pos-search-input');
         const wrapper = document.getElementById('search-autocomplete-wrapper');
         const dropdown = document.getElementById('autocomplete-dropdown');
@@ -1148,6 +1157,8 @@
             }
         });
     });
+</script>
+
 @if(auth()->user()?->role === 'administrador')
     <!-- Modal Exclusivo Administrador: Cambiar Fotografía de Producto desde POS -->
     <div id="modal-pos-cambiar-imagen" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">

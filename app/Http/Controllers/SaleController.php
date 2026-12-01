@@ -8,11 +8,13 @@ use App\Models\IspLog;
 use App\Models\Medication;
 use App\Models\User;
 use App\Services\InventoryService;
+use App\Services\InvoiceDelivery;
 use App\Services\RutValidator;
 use App\Services\SaleService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 /**
@@ -369,15 +371,39 @@ class SaleController extends Controller
     }
 
     /**
-     * Procesa el cobro y emite la boleta aplicando descuento de stock FEFO y bloqueo ACID.
+     * Procesa el cobro y emite el comprobante con descuento de stock FEFO y bloqueo ACID.
      */
-    public function processCheckout(Request $request)
+    public function processCheckout(Request $request, InvoiceDelivery $invoiceDelivery)
     {
-        $request->validate([
-            'tipo_documento' => ['sometimes', 'required', 'in:BOLETA'],
-        ], [
-            'tipo_documento.in' => 'En el punto de venta solo se emiten boletas.',
-        ]);
+        try {
+            $documento = $request->validate([
+                'tipo_documento' => ['sometimes', 'required', 'in:BOLETA,FACTURA'],
+                'receptor' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'array:rut,razon_social,giro,direccion,comuna'],
+                'receptor.rut' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'regex:/^[0-9.]{1,10}-[0-9Kk]$/'],
+                'receptor.razon_social' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:100'],
+                'receptor.giro' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:100'],
+                'receptor.direccion' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:120'],
+                'receptor.comuna' => ['exclude_unless:tipo_documento,FACTURA', 'required', 'string', 'max:60'],
+            ], [
+                'receptor.required' => 'Completa los datos del receptor de la factura.',
+                'receptor.rut.regex' => 'Ingresa el RUT con guion y dígito verificador.',
+            ]);
+
+            $receptorFactura = $documento['receptor'] ?? null;
+            if ($receptorFactura) {
+                [$numero, $dv] = explode('-', str_replace('.', '', strtoupper($receptorFactura['rut'])));
+                if ((int) $numero < 1 || strlen($numero) > 8 || RutValidator::calculateDv((int) $numero) !== $dv) {
+                    throw ValidationException::withMessages(['receptor.rut' => 'El RUT del receptor es inválido.']);
+                }
+                $receptorFactura['rut'] = RutValidator::format($receptorFactura['rut']);
+            }
+        } catch (ValidationException $exception) {
+            if ($request->has('autorizacion_isp') && ! $request->expectsJson()) {
+                $request->session()->flash('open_modal', 'modal-qf-pin');
+            }
+
+            throw $exception;
+        }
 
         try {
             $items = $request->input('items');
@@ -414,14 +440,19 @@ class SaleController extends Controller
                 $request->user(),
                 $idConvenio ? (int) $idConvenio : null,
                 $autorizacionIsp,
+                $receptorFactura,
             );
 
             session()->forget(['pos_cart', 'pos_convenio_id']);
 
+            if ($venta->estado_envio_factura === 'PENDIENTE') {
+                $invoiceDelivery->send($venta);
+            }
+
             if ($request->expectsJson()) {
                 return response()->json([
                     'status' => 'ok',
-                    'message' => 'Boleta emitida exitosamente.',
+                    'message' => "{$venta->nombre_documento} emitida exitosamente.",
                     'venta' => $venta,
                     'comprobante_url' => $venta->urlComprobante(),
                 ], 200);

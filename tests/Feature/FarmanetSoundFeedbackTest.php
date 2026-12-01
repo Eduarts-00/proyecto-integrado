@@ -73,7 +73,7 @@ class FarmanetSoundFeedbackTest extends TestCase
             ->assertSessionHas('ui_chime', 'sale');
 
         $this->get(route('pos.index'))->assertOk()->assertSee('data-event="sale"', false)
-            ->assertSee('Correo del cliente')->assertSee('Enviar boleta')->assertSee('Descargar PDF');
+            ->assertDontSee('Correo del cliente')->assertDontSee('Enviar boleta')->assertSee('Descargar PDF');
         $this->get(route('pos.index'))->assertOk()->assertDontSee('data-event="sale"', false);
     }
 }

@@ -34,6 +34,7 @@ class Sale extends Model
         'estado',
         'tipo_documento',
         'receptor_documento',
+        'estado_envio_factura',
         'activo',
     ];
 
