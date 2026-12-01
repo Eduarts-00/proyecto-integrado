@@ -656,9 +656,9 @@
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">RUN del Paciente</label>
-                    <input type="text" name="autorizacion_isp[rut_paciente]" data-rut-input value="{{ old('autorizacion_isp.rut_paciente', '18.455.120-K') }}" required
+                    <input type="text" name="autorizacion_isp[rut_paciente]" data-rut-input value="{{ old('autorizacion_isp.rut_paciente', '99.999.999-9') }}" required
                            minlength="11" maxlength="12"
-                           placeholder="Ej: 18.455.120-K"
+                           placeholder="Ej: 99.999.999-9"
                            class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono-code">
                 </div>
                 <div>
@@ -741,9 +741,9 @@
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">RUN del Paciente</label>
-                    <input type="text" name="rut_paciente" data-rut-input value="{{ $reopenColaIspModal ? old('rut_paciente') : '18.455.120-K' }}" required
+                    <input type="text" name="rut_paciente" data-rut-input value="{{ $reopenColaIspModal ? old('rut_paciente') : '99.999.999-9' }}" required
                            minlength="11" maxlength="12"
-                           placeholder="Ej: 18.455.120-K"
+                           placeholder="Ej: 99.999.999-9"
                            class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono-code">
                 </div>
                 <div>

@@ -399,7 +399,7 @@ class DatabaseSeeder extends Seeder
             'id_vendedor' => $vendedor->id_usuario,
             'cantidad' => 1,
             'folio_receta' => 'REC-2026-8841',
-            'rut_paciente' => '18.455.120-K',
+            'rut_paciente' => '99.999.999-9',
             'rut_medico' => '09.876.543-2',
             'estado' => 'PENDIENTE',
             'created_at' => now()->setTime(9, 14),

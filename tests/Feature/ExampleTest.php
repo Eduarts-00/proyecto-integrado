@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\ReceiptMail;
 use App\Models\Batch;
 use App\Models\IspLog;
 use App\Models\Medication;
@@ -10,6 +11,7 @@ use App\Models\User;
 use App\Services\AuditLogService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class ExampleTest extends TestCase
@@ -53,16 +55,23 @@ class ExampleTest extends TestCase
         $pendiente = IspLog::where('folio_receta', 'REC-2026-8841')->firstOrFail();
         $loteAntes = Batch::findOrFail($pendiente->id_lote);
         $stockInicial = $loteAntes->cantidad;
+        $administrator = 'archivo@example.test';
+        Mail::fake();
+        config(['mail.default' => 'smtp', 'mail.invoice_recipient' => $administrator]);
 
         $response = $this->actingAs($qf)->postJson(route('autorizaciones.approve', $pendiente->id_registro), [
-            'rut_paciente' => '18.455.120-K',
+            'rut_paciente' => $pendiente->rut_paciente,
             'rut_medico' => '09.876.543-2',
             'folio_receta' => 'REC-2026-8841',
             'pin_qf' => '4421',
         ]);
 
         $response->assertStatus(200);
-        $response->assertJsonFragment(['status' => 'AUTORIZADO']);
+        $response->assertJsonFragment(['status' => 'AUTORIZADO'])
+            ->assertJsonPath('venta.tipo_documento', 'BOLETA')
+            ->assertJsonPath('venta.estado_envio_factura', 'ENVIADA');
+        Mail::assertSentCount(1);
+        Mail::assertSent(ReceiptMail::class, fn (ReceiptMail $message) => $message->hasTo($administrator));
 
         $pendiente->refresh();
         $this->assertEquals('AUTORIZADO', $pendiente->estado);
@@ -559,6 +568,7 @@ class ExampleTest extends TestCase
      */
     public function test_regulacion_caracteres_fechas_y_sincronizacion_compras_ventas_dashboard(): void
     {
+        $this->travelTo(now()->setTime(12, 0));
         $this->seed(DatabaseSeeder::class);
 
         $admin = User::where('rut', '10.111.222-3')->firstOrFail();

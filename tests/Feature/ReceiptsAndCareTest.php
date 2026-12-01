@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -116,7 +117,39 @@ class ReceiptsAndCareTest extends TestCase
         $this->get(route('comprobantes.index', ['documento' => 'FACTURA']))->assertOk()->assertDontSee($sale->folio_documento);
     }
 
-    public function test_invoice_delivery_can_be_retried_without_charging_again_or_sending_duplicates(): void
+    public function test_checkout_sends_the_receipt_pdf_to_administration(): void
+    {
+        $this->seed();
+        $seller = User::where('email', 'ana.torres@farmanet.cl')->firstOrFail();
+        $product = Medication::where('codigo_barras', '2000000000015')->firstOrFail();
+        $administrator = 'archivo@example.test';
+        Mail::fake();
+        config(['mail.default' => 'smtp', 'mail.invoice_recipient' => $administrator]);
+
+        $response = $this->actingAs($seller)->postJson(route('pos.checkout'), [
+            'items' => [['id_medicamento' => $product->getKey(), 'cantidad' => 1]],
+        ])->assertOk()
+            ->assertJsonPath('venta.tipo_documento', 'BOLETA')
+            ->assertJsonPath('venta.estado_envio_factura', 'ENVIADA');
+
+        $sale = Sale::findOrFail($response->json('venta.id_venta'));
+        $this->assertSame('ENVIADA', $sale->estado_envio_factura);
+        $this->get($sale->urlComprobante())->assertOk()
+            ->assertSee('Boleta enviada al correo del administrador.')
+            ->assertDontSee('Reintentar envío al administrador');
+
+        Mail::assertSentCount(1);
+        Mail::assertSent(ReceiptMail::class, fn (ReceiptMail $message) =>
+            $message->hasTo($administrator)
+            && $message->envelope()->subject === "Copia de boleta interna {$sale->folio_documento} · FarmaNet Pro"
+            && str_contains($message->render(), "Adjuntamos la boleta interna {$sale->folio_documento}")
+            && $message->attachments()[0]->as === $sale->folio_documento.'.pdf'
+            && $message->attachments()[0]->mime === 'application/pdf'
+        );
+    }
+
+    #[DataProvider('administrativeCopyDocumentTypes')]
+    public function test_administrative_copy_can_be_retried_without_charging_again_or_sending_duplicates(string $documentType): void
     {
         $this->seed();
         $seller = User::where('email', 'ana.torres@farmanet.cl')->firstOrFail();
@@ -127,7 +160,7 @@ class ReceiptsAndCareTest extends TestCase
         config(['mail.default' => 'log', 'mail.invoice_recipient' => $administrator]);
 
         $response = $this->actingAs($seller)->postJson(route('pos.checkout'), [
-            'tipo_documento' => 'FACTURA',
+            'tipo_documento' => $documentType,
             'items' => [['id_medicamento' => $product->getKey(), 'cantidad' => 1]],
             'receptor' => [
                 'rut' => '12.345.678-5',
@@ -136,7 +169,9 @@ class ReceiptsAndCareTest extends TestCase
                 'direccion' => 'Calle Prueba 20',
                 'comuna' => 'Santiago',
             ],
-        ])->assertOk()->assertJsonPath('venta.estado_envio_factura', 'PENDIENTE');
+        ])->assertOk()
+            ->assertJsonPath('venta.tipo_documento', $documentType)
+            ->assertJsonPath('venta.estado_envio_factura', 'PENDIENTE');
         $sale = Sale::findOrFail($response->json('venta.id_venta'));
         $this->assertSame('COMPLETADA', $sale->estado);
         $this->get($sale->urlComprobante())->assertOk()->assertSee('Reintentar envío al administrador');
@@ -153,6 +188,11 @@ class ReceiptsAndCareTest extends TestCase
         $this->assertSame('ENVIADA', $sale->fresh()->estado_envio_factura);
         Mail::assertSent(ReceiptMail::class, fn (ReceiptMail $message) => $message->hasTo($administrator));
         Mail::assertSentCount(1);
+    }
+
+    public static function administrativeCopyDocumentTypes(): array
+    {
+        return ['boleta' => ['BOLETA'], 'factura' => ['FACTURA']];
     }
 
     public function test_beauty_promotion_applies_by_chilean_weekday_and_respects_stock_and_roles(): void

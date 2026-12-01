@@ -100,7 +100,7 @@ class ReceiptController extends Controller
         InvoiceDelivery $delivery,
     ): RedirectResponse {
         $sale = $this->receipt($request, $venta, $auditLogService);
-        abort_unless($sale->tipo_documento === 'FACTURA' && $sale->estado_envio_factura !== null, 404);
+        abort_unless($sale->estado_envio_factura !== null, 404);
 
         $paper = $request->query('papel') === '58' ? 58 : 80;
         $redirect = redirect()->to($sale->urlComprobante($paper));

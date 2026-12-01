@@ -70,7 +70,7 @@
         <section class="receipt-email" aria-labelledby="invoice-delivery-title">
             <h2 id="invoice-delivery-title">Copia para administración</h2>
             @if($sale->estado_envio_factura === 'ENVIADA')
-                <p class="receipt-email-success" role="status">Factura enviada al correo del administrador.</p>
+                <p class="receipt-email-success" role="status">{{ $sale->tipo_documento === 'FACTURA' ? 'Factura' : 'Boleta' }} enviada al correo del administrador.</p>
             @else
                 <p class="receipt-email-error" role="status">{{ session('invoice_delivery_error', 'Envío al administrador pendiente.') }}</p>
                 <form method="post" action="{{ URL::signedRoute('comprobantes.factura.email', ['venta' => $sale, 'papel' => $paper]) }}">

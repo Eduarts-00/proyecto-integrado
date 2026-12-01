@@ -18,7 +18,8 @@ class ReceiptMail extends Mailable
 
     public function envelope(): Envelope
     {
-        $prefix = $this->internalCopy ? 'Copia de factura interna' : $this->sale->nombre_documento;
+        $document = $this->sale->nombre_documento;
+        $prefix = $this->internalCopy ? 'Copia de '.mb_strtolower($document) : $document;
 
         return new Envelope(subject: "{$prefix} {$this->sale->folio_documento} · FarmaNet Pro");
     }

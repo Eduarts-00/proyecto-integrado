@@ -29,7 +29,8 @@ class SaleService
 {
     public function __construct(
         private readonly InventoryService $inventoryService,
-        private readonly AuditLogService $auditLogService
+        private readonly AuditLogService $auditLogService,
+        private readonly InvoiceDelivery $administrativeDelivery,
     ) {}
 
     /**
@@ -244,7 +245,8 @@ class SaleService
                 'estado' => 'COMPLETADA',
                 'tipo_documento' => $receptorFactura ? 'FACTURA' : 'BOLETA',
                 'receptor_documento' => $receptorFactura,
-                'estado_envio_factura' => $receptorFactura ? 'PENDIENTE' : null,
+                // La columna también registra el envío administrativo de boletas nuevas.
+                'estado_envio_factura' => 'PENDIENTE',
             ]);
 
             foreach ($itemsConModelo as ['medicamento' => $med, 'cantidad' => $cantidad]) {
@@ -330,7 +332,10 @@ class SaleService
                 }
             }
 
-            return $venta->load(['detalles.medicamento', 'detalles.lote', 'convenio', 'usuario']);
+            $venta->load(['detalles.medicamento', 'detalles.lote', 'convenio', 'usuario']);
+            DB::afterCommit(fn () => $this->administrativeDelivery->send($venta));
+
+            return $venta;
         });
     }
 }

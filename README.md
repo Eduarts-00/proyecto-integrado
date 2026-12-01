@@ -69,7 +69,7 @@ El punto de venta muestra los días programados y destaca el 2x1 cuando está ac
 
 Abre **Ver e imprimir comprobante** y usa **Enviar por correo** para escribir la dirección del cliente. El comprobante se adjunta como PDF con un mensaje de FarmaNet Pro. El envío y la descarga siguen los permisos del historial.
 
-Configura `MAIL_INVOICE_RECIPIENT` en el `.env` del servidor para recibir una copia de cada factura interna nueva. El envío automático se realiza después de guardar el cobro. Si queda pendiente, abre la factura y pulsa **Reintentar envío al administrador**.
+Configura `MAIL_INVOICE_RECIPIENT` en el `.env` del servidor para recibir una copia de cada boleta y factura interna nueva. El envío automático se realiza después de guardar el cobro. Si queda pendiente, abre el comprobante y pulsa **Reintentar envío al administrador**.
 
 Para habilitarlo, configura `MAIL_MAILER=smtp` y los valores `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` y `MAIL_FROM_ADDRESS` en el `.env` del servidor. Usa un remitente autorizado en tu proveedor. El puerto 587 usa STARTTLS y el 465 usa TLS implícito. Si la configuración está en caché, ejecuta `php artisan config:clear`. Para un remitente Gmail, usa `MAIL_HOST=smtp.gmail.com`, `MAIL_PORT=587` y la contraseña de aplicación de la cuenta remitente en `MAIL_PASSWORD`. El destinatario puede usar Gmail u otro proveedor. Con el transporte `log`, el formulario avisa que falta un remitente para el envío directo.
 

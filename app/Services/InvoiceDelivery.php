@@ -9,17 +9,18 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
+/** Envía la copia de administración de una boleta o factura interna. */
 class InvoiceDelivery
 {
     public function send(Sale $sale): bool
     {
         try {
             $sent = DB::transaction(function () use ($sale) {
-                $invoice = Sale::query()->lockForUpdate()->findOrFail($sale->getKey());
-                if ($invoice->tipo_documento !== 'FACTURA' || $invoice->estado_envio_factura === null) {
+                $receipt = Sale::query()->lockForUpdate()->findOrFail($sale->getKey());
+                if ($receipt->estado_envio_factura === null || ! in_array($receipt->tipo_documento, ['BOLETA', 'FACTURA'], true)) {
                     return false;
                 }
-                if ($invoice->estado_envio_factura === 'ENVIADA') {
+                if ($receipt->estado_envio_factura === 'ENVIADA') {
                     return true;
                 }
 
@@ -28,9 +29,9 @@ class InvoiceDelivery
                     return false;
                 }
 
-                $invoice->load(['usuario', 'detalles.medicamento']);
-                Mail::to($recipient)->send(new ReceiptMail($invoice, internalCopy: true));
-                $invoice->update(['estado_envio_factura' => 'ENVIADA']);
+                $receipt->load(['usuario', 'detalles.medicamento']);
+                Mail::to($recipient)->send(new ReceiptMail($receipt, internalCopy: true));
+                $receipt->update(['estado_envio_factura' => 'ENVIADA']);
 
                 return true;
             });
@@ -41,7 +42,7 @@ class InvoiceDelivery
 
             return $sent;
         } catch (Throwable $error) {
-            Log::warning('Envío de factura interna pendiente', [
+            Log::warning('Envío de comprobante a administración pendiente', [
                 'id_venta' => $sale->getKey(),
                 'error_type' => $error::class,
             ]);

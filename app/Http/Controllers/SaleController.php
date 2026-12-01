@@ -8,7 +8,6 @@ use App\Models\IspLog;
 use App\Models\Medication;
 use App\Models\User;
 use App\Services\InventoryService;
-use App\Services\InvoiceDelivery;
 use App\Services\RutValidator;
 use App\Services\SaleService;
 use Illuminate\Http\Request;
@@ -373,7 +372,7 @@ class SaleController extends Controller
     /**
      * Procesa el cobro y emite el comprobante con descuento de stock FEFO y bloqueo ACID.
      */
-    public function processCheckout(Request $request, InvoiceDelivery $invoiceDelivery)
+    public function processCheckout(Request $request)
     {
         try {
             $documento = $request->validate([
@@ -444,10 +443,6 @@ class SaleController extends Controller
             );
 
             session()->forget(['pos_cart', 'pos_convenio_id']);
-
-            if ($venta->estado_envio_factura === 'PENDIENTE') {
-                $invoiceDelivery->send($venta);
-            }
 
             if ($request->expectsJson()) {
                 return response()->json([
