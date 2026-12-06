@@ -3,13 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\BeautyPromotion;
+use App\Models\Customer;
 use App\Models\HealthAgreement;
 use App\Models\IspLog;
 use App\Models\Medication;
 use App\Models\User;
+use App\Services\CustomerLoyaltyService;
 use App\Services\InventoryService;
 use App\Services\RutValidator;
 use App\Services\SaleService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -33,7 +36,8 @@ class SaleController extends Controller
 {
     public function __construct(
         private readonly SaleService $saleService,
-        private readonly InventoryService $inventoryService
+        private readonly InventoryService $inventoryService,
+        private readonly CustomerLoyaltyService $customerLoyaltyService,
     ) {}
 
     public function index(Request $request)
@@ -45,6 +49,7 @@ class SaleController extends Controller
             $tipoCatalogo = 'todos';
         }
         $soloConvenio = (bool) $request->boolean('solo_convenio', false);
+        $soloAfiliado = (bool) $request->boolean('solo_afiliado', false);
 
         $catalogoQuery = Medication::query()->where('activo', true);
         $catalogoPorTipo = (clone $catalogoQuery)->when($tipoCatalogo !== 'todos',
@@ -80,14 +85,31 @@ class SaleController extends Controller
         }
 
         $medicamentos = $medicamentosQuery->get();
-        $convenios = HealthAgreement::with('medicamentos')->vigentes()->orderBy('porcentaje_descuento', 'desc')->get();
+        $convenioAfiliacion = HealthAgreement::afiliacionFarmacia();
 
         $cart = session('pos_cart', []);
+        $selectedClienteId = session('pos_cliente_id');
+        $selectedCustomer = $selectedClienteId
+            ? Customer::with('convenio')->where('activo', true)->find($selectedClienteId)
+            : null;
+        $rutActivo = (string) session('pos_rut_activo', $selectedCustomer?->rut ?? '');
+        $rutLookupInfo = session('pos_rut_info');
+
         $selectedConvenioId = session('pos_convenio_id');
         $selectedConvenio = $selectedConvenioId ? HealthAgreement::with('medicamentos')->find($selectedConvenioId) : null;
+        $esAfiliadoFarmacia = $selectedCustomer !== null;
 
-        if ($soloConvenio && $selectedConvenio && $selectedConvenio->porcentaje_descuento > 0) {
-            $medicamentos = $medicamentos->filter(fn (Medication $m) => $selectedConvenio->cubreMedicamento($m))->values();
+        if ($soloConvenio && ($selectedConvenio || $esAfiliadoFarmacia)) {
+            $medicamentos = $medicamentos->filter(function (Medication $m) use ($selectedConvenio, $esAfiliadoFarmacia, $convenioAfiliacion) {
+                $pctSalud = $selectedConvenio ? $selectedConvenio->obtenerPorcentajeParaMedicamento($m) : 0.0;
+                $pctClub = ($esAfiliadoFarmacia && $convenioAfiliacion) ? $convenioAfiliacion->obtenerPorcentajeParaMedicamento($m) : 0.0;
+
+                return max($pctSalud, $pctClub) > 0;
+            })->values();
+        }
+
+        if ($soloAfiliado && $convenioAfiliacion) {
+            $medicamentos = $medicamentos->filter(fn (Medication $m) => $convenioAfiliacion->cubreMedicamento($m))->values();
         }
 
         $beautyPromotion = BeautyPromotion::current();
@@ -135,7 +157,13 @@ class SaleController extends Controller
             }
         }
 
-        $liquidacion = $this->saleService->calculateCartCopay($cartDetailed, $selectedConvenio, $twoForOne);
+        $liquidacion = $this->saleService->calculateCartCopay(
+            $cartDetailed,
+            $selectedConvenio,
+            $twoForOne,
+            $esAfiliadoFarmacia,
+            $convenioAfiliacion
+        );
         $pendientesIspHoy = IspLog::with(['medicamento', 'vendedor'])
             ->where('estado', 'PENDIENTE')
             ->latest('id_registro')
@@ -150,7 +178,7 @@ class SaleController extends Controller
 
         $qfUsers = User::whereHas('rol', fn ($q) => $q->where('codigo_rol', 'quimico_farmaceutico'))->get();
 
-        $tieneConvActivo = $selectedConvenio && $selectedConvenio->esta_vigente && $selectedConvenio->porcentaje_descuento > 0;
+        $tieneConvActivo = ($selectedConvenio && $selectedConvenio->esta_vigente && $selectedConvenio->porcentaje_descuento > 0) || $esAfiliadoFarmacia;
         $catalogoAutocompletado = Medication::where('activo', true)
             ->with(['lotes' => function ($q) {
                 $q->where('activo', true)
@@ -161,9 +189,14 @@ class SaleController extends Controller
             }])
             ->orderBy('nombre_comercial')
             ->get()
-            ->map(function (Medication $m) use ($tieneConvActivo, $selectedConvenio) {
-                $pct = $tieneConvActivo ? $selectedConvenio->obtenerPorcentajeParaMedicamento($m) : 0.0;
-                $precioFinal = $pct > 0 ? round($m->precio_unitario * (1 - ($pct / 100)), 0) : $m->precio_unitario;
+            ->map(function (Medication $m) use ($tieneConvActivo, $selectedConvenio, $esAfiliadoFarmacia, $convenioAfiliacion) {
+                $pctSalud = ($selectedConvenio && $selectedConvenio->esta_vigente) ? $selectedConvenio->obtenerPorcentajeParaMedicamento($m) : 0.0;
+                $pctClub = ($convenioAfiliacion && $convenioAfiliacion->esta_vigente) ? $convenioAfiliacion->obtenerPorcentajeParaMedicamento($m) : 0.0;
+                $pctEfectivo = $tieneConvActivo
+                    ? ($esAfiliadoFarmacia ? max($pctSalud, $pctClub) : $pctSalud)
+                    : 0.0;
+                $precioFinal = $pctEfectivo > 0 ? round($m->precio_unitario * (1 - ($pctEfectivo / 100)), 0) : $m->precio_unitario;
+                $precioAfiliado = $pctClub > 0 ? round($m->precio_unitario * (1 - ($pctClub / 100)), 0) : $m->precio_unitario;
 
                 return [
                     'id_medicamento' => $m->id_medicamento,
@@ -174,7 +207,9 @@ class SaleController extends Controller
                     'categoria' => $m->categoria ?: 'General',
                     'precio_unitario' => (int) round($m->precio_unitario),
                     'precio_con_descuento' => (int) round($precioFinal),
-                    'pct_convenio' => (int) round($pct),
+                    'pct_convenio' => (int) round($pctEfectivo),
+                    'pct_afiliado' => (int) round($pctClub),
+                    'precio_afiliado' => (int) round($precioAfiliado),
                     'stock_vitrina' => (int) $m->stock_vitrina,
                     'stock_bodega' => (int) $m->stock_bodega,
                     'es_controlado' => (bool) ($m->tipo_controlado || $m->requiere_receta),
@@ -186,9 +221,13 @@ class SaleController extends Controller
         return view('pos.index', compact(
             'medicamentos',
             'catalogoAutocompletado',
-            'convenios',
+            'convenioAfiliacion',
             'cartDetailed',
             'selectedConvenio',
+            'selectedCustomer',
+            'esAfiliadoFarmacia',
+            'rutActivo',
+            'rutLookupInfo',
             'liquidacion',
             'hasControlledItems',
             'allControlledAuthorized',
@@ -201,7 +240,8 @@ class SaleController extends Controller
             'tipoCatalogo',
             'beautyPromotion',
             'twoForOne',
-            'soloConvenio'
+            'soloConvenio',
+            'soloAfiliado'
         ));
     }
 
@@ -254,10 +294,10 @@ class SaleController extends Controller
 
         $msg = "{$cantidadAgregar} u. de {$med->nombre_comercial} agregada(s) al carro (Total: {$nuevaCantidad} u.).";
         if ($med->tipo_controlado || $med->requiere_receta) {
-            return redirect()->route('pos.index')->with('warning', "ALERTA ISP: {$med->nombre_comercial} es un medicamento controlado. El cobro ha sido bloqueado hasta contar con Autorización del Químico Farmacéutico.");
+            return $this->redirectToPos($request)->with('warning', "ALERTA ISP: {$med->nombre_comercial} es un medicamento controlado. El cobro ha sido bloqueado hasta contar con Autorización del Químico Farmacéutico.");
         }
 
-        return redirect()->route('pos.index')->with('success', $msg);
+        return $this->redirectToPos($request)->with('success', $msg);
     }
 
     public function updateItemQuantity(Request $request, int $idMedicamento)
@@ -273,7 +313,7 @@ class SaleController extends Controller
             unset($cart[$idMedicamento]);
             session(['pos_cart' => $cart]);
 
-            return redirect()->route('pos.index')->with('success', 'Medicamento retirado del carro.');
+            return $this->redirectToPos($request)->with('success', 'Medicamento retirado del carro.');
         }
 
         $med = Medication::where('activo', true)->find($idMedicamento);
@@ -291,16 +331,16 @@ class SaleController extends Controller
         ];
         session(['pos_cart' => $cart]);
 
-        return redirect()->route('pos.index');
+        return $this->redirectToPos($request);
     }
 
-    public function removeItem(int $idMedicamento)
+    public function removeItem(Request $request, int $idMedicamento)
     {
         $cart = session('pos_cart', []);
         unset($cart[$idMedicamento]);
         session(['pos_cart' => $cart]);
 
-        return redirect()->route('pos.index')->with('success', 'Ítem retirado del carro.');
+        return $this->redirectToPos($request)->with('success', 'Ítem retirado del carro.');
     }
 
     public function applyHealthDiscount(Request $request)
@@ -311,14 +351,158 @@ class SaleController extends Controller
         $idConvenio = $request->input('id_convenio');
         session(['pos_convenio_id' => $idConvenio ?: null]);
 
-        return redirect()->route('pos.index')->with('success', 'Convenio de salud actualizado en tiempo real.');
+        return $this->redirectToPos($request)->with('success', 'Convenio de salud actualizado en tiempo real.');
     }
 
-    public function clearCart()
+    public function clearCart(Request $request)
     {
-        session()->forget(['pos_cart', 'pos_convenio_id']);
+        session()->forget(['pos_cart', 'pos_convenio_id', 'pos_cliente_id', 'pos_rut_activo', 'pos_rut_info']);
 
-        return redirect()->route('pos.index')->with('success', 'Carro de compras vaciado.');
+        return $this->redirectToPos($request)->with('success', 'Carro de compras vaciado.');
+    }
+
+    /**
+     * Verifica el RUT directamente en el carrito (o deja en blanco para venta particular sin convenio).
+     */
+    public function verifyOrClearRut(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'rut' => ['nullable', 'string', 'max:15'],
+        ]);
+
+        $rawRut = trim((string) $request->input('rut', ''));
+
+        // Campo vacío = Venta Particular sin convenio
+        if ($rawRut === '') {
+            session()->forget(['pos_convenio_id', 'pos_cliente_id', 'pos_rut_activo', 'pos_rut_info']);
+
+            return $this->redirectToPos($request)
+                ->with('success', 'Venta particular activa (sin convenio).');
+        }
+
+        try {
+            $lookup = $this->customerLoyaltyService->lookupByRut($rawRut);
+        } catch (RuntimeException $e) {
+            return $this->redirectToPos($request)
+                ->with('error', $e->getMessage());
+        }
+
+        if ($lookup['status'] === 'afiliado' && ! empty($lookup['customer'])) {
+            $convenioId = $lookup['convenio']['id_convenio']
+                ?? HealthAgreement::afiliacionFarmacia()?->id_convenio;
+
+            session([
+                'pos_cliente_id' => (int) $lookup['customer']['id_cliente'],
+                'pos_convenio_id' => $convenioId,
+                'pos_rut_activo' => $lookup['rut'],
+                'pos_rut_info' => $lookup,
+            ]);
+
+            $nombreConv = $lookup['convenio']['nombre_convenio'] ?? 'Club FarmaNet';
+
+            return $this->redirectToPos($request)
+                ->with('success', "Cliente afiliado verificado: {$lookup['customer']['nombre_completo']} ({$nombreConv}).");
+        }
+
+        if ($lookup['status'] === 'padron_externo' && ! empty($lookup['convenio'])) {
+            session([
+                'pos_cliente_id' => null,
+                'pos_convenio_id' => (int) $lookup['convenio']['id_convenio'],
+                'pos_rut_activo' => $lookup['rut'],
+                'pos_rut_info' => $lookup,
+            ]);
+
+            return $this->redirectToPos($request)
+                ->with('success', "RUT {$lookup['rut']}: convenio {$lookup['convenio']['nombre_convenio']} (-".number_format((float) $lookup['convenio']['porcentaje_descuento'], 0).'%) aplicado.');
+        }
+
+        session([
+            'pos_cliente_id' => null,
+            'pos_convenio_id' => null,
+            'pos_rut_activo' => $lookup['rut'],
+            'pos_rut_info' => $lookup,
+        ]);
+
+        return $this->redirectToPos($request)
+            ->with('warning', "RUT {$lookup['rut']} sin convenio activo. Si el cliente desea unirse a la farmacia, puede afiliarlo desde el carrito.");
+    }
+
+    /**
+     * Inscribe directamente al cliente en el programa de afiliación de la farmacia desde el carrito POS
+     * y aplica de inmediato los descuentos de afiliado y su convenio.
+     */
+    public function enrollCustomerInPos(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'rut' => ['required', 'string', 'min:8', 'max:15'],
+            'nombre_completo' => ['required', 'string', 'min:3', 'max:80', 'regex:/^[\pL\s\.\-]+$/u'],
+            'email' => ['nullable', 'email:rfc', 'max:254'],
+            'telefono' => ['nullable', 'string', 'max:30'],
+            'id_convenio' => ['nullable', 'integer', 'min:1', 'exists:convenios_salud,id_convenio'],
+            'alianza_asociacion' => ['nullable', 'string', 'max:80'],
+            'acepta_ofertas' => ['nullable', 'boolean'],
+        ], [
+            'nombre_completo.required' => 'Ingrese el nombre completo del cliente para afiliarlo.',
+            'nombre_completo.regex' => 'El nombre solo debe contener letras y espacios.',
+            'email.email' => 'Ingrese una dirección de correo válida.',
+        ]);
+
+        if (! RutValidator::validate($data['rut'])) {
+            return $this->redirectToPos($request)->with('error', 'El RUT del cliente no es válido (Módulo 11).');
+        }
+
+        $formattedRut = RutValidator::format($data['rut']);
+        if (Customer::where('rut', $formattedRut)->exists()) {
+            return $this->redirectToPos($request)
+                ->with('error', "El RUT {$formattedRut} ya se encuentra afiliado. Ingréselo en el verificador superior para aplicar su convenio.");
+        }
+
+        try {
+            $convenioPrevio = session('pos_convenio_id');
+            $customer = $this->customerLoyaltyService->enrollOrUpdate([
+                ...$data,
+                'id_convenio' => $data['id_convenio'] ?? $convenioPrevio,
+                'acepta_ofertas' => $request->boolean('acepta_ofertas'),
+            ], $request->user(), 'POS');
+
+            $convenioId = ($customer->convenio && $customer->convenio->esta_vigente)
+                ? $customer->convenio->id_convenio
+                : HealthAgreement::afiliacionFarmacia()?->id_convenio;
+
+            $lookup = $this->customerLoyaltyService->lookupByRut($customer->rut);
+
+            session([
+                'pos_cliente_id' => $customer->id_cliente,
+                'pos_convenio_id' => $convenioId,
+                'pos_rut_activo' => $customer->rut,
+                'pos_rut_info' => $lookup,
+            ]);
+
+            return $this->redirectToPos($request)
+                ->with('success', "{$customer->nombre_completo} ({$customer->rut}) afiliado(a) a la farmacia y descuentos aplicados.");
+        } catch (RuntimeException $e) {
+            return $this->redirectToPos($request)->with('error', $e->getMessage());
+        }
+    }
+
+    /**
+     * Redirige al POS conservando los filtros activos de catálogo cuando la operación proviene
+     * del motor asíncrono del frontend (X-Farmanet-Async), sin alterar redirecciones estándar.
+     */
+    private function redirectToPos(Request $request): RedirectResponse
+    {
+        if (! $request->hasHeader('X-Farmanet-Async')) {
+            return redirect()->route('pos.index');
+        }
+
+        $currentUrl = (string) $request->header('X-Current-Url', '');
+        $queryString = (string) parse_url($currentUrl, PHP_URL_QUERY);
+        parse_str($queryString, $parsedQuery);
+
+        $allowedParams = array_intersect_key($parsedQuery, array_flip(['tipo', 'categoria', 'q', 'solo_convenio', 'solo_afiliado']));
+        $cleanParams = array_filter($allowedParams, fn ($v) => is_string($v) && $v !== '');
+
+        return redirect()->route('pos.index', $cleanParams);
     }
 
     /**
@@ -345,6 +529,17 @@ class SaleController extends Controller
                 ->with('error', 'El RUN del paciente o del médico prescriptor no es válido (Módulo 11).');
         }
 
+        $folioNormalizado = strtoupper(trim($data['folio_receta']));
+        if (IspLog::whereRaw('UPPER(folio_receta) = ?', [$folioNormalizado])
+            ->whereIn('estado', ['PENDIENTE', 'AUTORIZADO'])
+            ->exists()) {
+            return back()
+                ->withInput()
+                ->with('open_modal', 'modal-cola-isp')
+                ->with('error_field', 'folio_receta')
+                ->with('error', "El folio de receta {$folioNormalizado} ya existe como pendiente o autorizado en el Libro Control ISP.");
+        }
+
         session()->forget('open_modal');
 
         $med = Medication::findOrFail($data['id_medicamento']);
@@ -357,7 +552,7 @@ class SaleController extends Controller
             'id_lote' => $loteFefo?->id_lote,
             'id_vendedor' => Auth::id(),
             'cantidad' => $cantidad,
-            'folio_receta' => strtoupper(trim($data['folio_receta'])),
+            'folio_receta' => $folioNormalizado,
             'rut_paciente' => RutValidator::format($data['rut_paciente']),
             'rut_medico' => RutValidator::format($data['rut_medico']),
             'estado' => 'PENDIENTE',
@@ -412,27 +607,9 @@ class SaleController extends Controller
             }
 
             $idConvenio = $request->input('id_convenio', session('pos_convenio_id'));
-            $autorizacionIsp = $request->input('autorizacion_isp');
-
-            // Si no viene autorización manual en request, revisamos si hay una autorización Q.F. aprobada en cola
-            if (empty($autorizacionIsp)) {
-                foreach ($items as $it) {
-                    $med = Medication::find($it['id_medicamento'] ?? 0);
-                    if ($med && ($med->tipo_controlado || $med->requiere_receta)) {
-                        $aprobada = IspLog::where('id_medicamento', $med->id_medicamento)
-                            ->where('estado', 'AUTORIZADO')
-                            ->whereNull('id_venta')
-                            ->latest('id_registro')
-                            ->first();
-
-                        if ($aprobada) {
-                            $autorizacionIsp = [
-                                'id_registro' => $aprobada->id_registro,
-                            ];
-                        }
-                    }
-                }
-            }
+            $idCliente = $request->input('id_cliente', session('pos_cliente_id'));
+            $rawAutorizacion = $request->input('autorizacion_isp');
+            $autorizacionIsp = is_array($rawAutorizacion) && ! empty($rawAutorizacion) ? $rawAutorizacion : null;
 
             $venta = $this->saleService->executeTransaction(
                 $items,
@@ -440,9 +617,10 @@ class SaleController extends Controller
                 $idConvenio ? (int) $idConvenio : null,
                 $autorizacionIsp,
                 $receptorFactura,
+                $idCliente ? (int) $idCliente : null,
             );
 
-            session()->forget(['pos_cart', 'pos_convenio_id']);
+            session()->forget(['pos_cart', 'pos_convenio_id', 'pos_cliente_id', 'pos_rut_activo', 'pos_rut_info']);
 
             if ($request->expectsJson()) {
                 return response()->json([
@@ -454,7 +632,7 @@ class SaleController extends Controller
             }
 
             return redirect()->route('pos.index')
-                ->with('success', "{$venta->nombre_documento} {$venta->folio_documento} emitida por $" . number_format($venta->total, 0, ',', '.') . ".")
+                ->with('success', "{$venta->nombre_documento} {$venta->folio_documento} emitida por $".number_format($venta->total, 0, ',', '.').'.')
                 ->with('boleta_emitida', $venta)
                 ->with('ui_chime', 'sale');
         } catch (RuntimeException $e) {

@@ -21,11 +21,13 @@ class Sale extends Model
 
     // BLOQUE 1: Configuración de tabla y montos tributarios SII
     protected $table = 'ventas';
+
     protected $primaryKey = 'id_venta';
 
     protected $fillable = [
         'id_usuario',
         'id_convenio',
+        'id_cliente',
         'fecha_venta',
         'subtotal',
         'descuento_total',
@@ -64,6 +66,11 @@ class Sale extends Model
         return $this->belongsTo(HealthAgreement::class, 'id_convenio', 'id_convenio');
     }
 
+    public function cliente(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class, 'id_cliente', 'id_cliente');
+    }
+
     public function detalles(): HasMany
     {
         return $this->hasMany(SaleDetail::class, 'id_venta', 'id_venta');
@@ -76,7 +83,7 @@ class Sale extends Model
 
     public function getFolioDocumentoAttribute(): string
     {
-        return 'FNP-' . str_pad((string) $this->getKey(), 6, '0', STR_PAD_LEFT);
+        return 'FNP-'.str_pad((string) $this->getKey(), 6, '0', STR_PAD_LEFT);
     }
 
     public function urlComprobante(?int $papel = null): string

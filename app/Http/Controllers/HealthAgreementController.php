@@ -5,29 +5,37 @@ namespace App\Http\Controllers;
 use App\Models\HealthAgreement;
 use App\Models\Medication;
 use App\Services\AuditLogService;
+use App\Services\OfficialVademecumSyncService;
 use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 /**
  * ============================================================================
- * CONTROLADOR DE CONVENIOS DE SALUD: HealthAgreementController
+ * CONTROLADOR DE CONVENIOS Y AFILIACIÓN: HealthAgreementController
  * ============================================================================
- * Administra los convenios institucionales (Fonasa, GES/AUGE, Isapres) y sus
- * petitorios/vademécums de medicamentos adheridos:
- * - BLOQUE 1 (index): Consulta y filtrado de convenios por estado de vigencia y fechas.
- * - BLOQUE 2 (store, update): Alta y edición de convenios sincronizando su tabla pivote
- *   de medicamentos cubiertos ('convenio_medicamento') y registrando auditoría.
- * - BLOQUE 3 (toggleStatus, destroy): Habilitación o suspensión de convenios.
+ * Administra tanto el programa propio de afiliación de la farmacia (Club FarmaNet)
+ * como los convenios institucionales (Fonasa, GES/AUGE, Isapres, Cajas):
+ * - BLOQUE 1 (index): Consulta y filtrado de convenios y productos con descuento.
+ * - BLOQUE 2 (store, update): Gestión de convenios y adición/retiro de productos
+ *   con soporte de porcentaje específico por ítem.
+ * - BLOQUE 3 (syncOfficial): Sincronización en tiempo real contra datos abiertos
+ *   oficiales del Gobierno de Chile (datos.gob.cl · MINSAL/ISP D.S. N° 500).
+ * - BLOQUE 4 (toggleStatus, destroy): Habilitación o suspensión de convenios.
  */
 class HealthAgreementController extends Controller
 {
-    public function __construct(private readonly AuditLogService $auditLogService) {}
+    public function __construct(
+        private readonly AuditLogService $auditLogService,
+        private readonly OfficialVademecumSyncService $officialSyncService,
+    ) {}
 
     public function index(Request $request)
     {
         $filtroEstado = (string) $request->query('estado', 'todos');
         $rawDesde = trim((string) $request->query('desde', ''));
         $rawHasta = trim((string) $request->query('hasta', ''));
+        $abrirGestionAfiliacion = $request->boolean('gestionar_afiliacion', false);
 
         $fechaDesde = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDesde) && $rawDesde >= '2020-01-01' && $rawDesde <= '2035-12-31'
             ? $rawDesde
@@ -40,7 +48,9 @@ class HealthAgreementController extends Controller
             [$fechaDesde, $fechaHasta] = [$fechaHasta, $fechaDesde];
         }
 
-        $query = HealthAgreement::with('medicamentos')->orderBy('id_convenio', 'asc');
+        $query = HealthAgreement::with('medicamentos')
+            ->orderByDesc('es_afiliacion_farmacia')
+            ->orderBy('id_convenio', 'asc');
         $hoy = Carbon::today()->toDateString();
 
         if ($filtroEstado === 'vigentes') {
@@ -72,14 +82,18 @@ class HealthAgreementController extends Controller
         }
 
         $convenios = $query->get();
-        $medicamentosCatalogo = Medication::where('activo', true)->orderBy('nombre_comercial')->get();
+        $medicamentosCatalogo = Medication::where('activo', true)
+            ->orderByDesc('es_medicamento')
+            ->orderBy('nombre_comercial')
+            ->get();
 
         return view('convenios.index', compact(
             'convenios',
             'medicamentosCatalogo',
             'filtroEstado',
             'fechaDesde',
-            'fechaHasta'
+            'fechaHasta',
+            'abrirGestionAfiliacion'
         ));
     }
 
@@ -96,26 +110,39 @@ class HealthAgreementController extends Controller
             'aplica_todo_catalogo' => ['nullable', 'boolean'],
             'medicamentos_ids' => ['nullable', 'array', 'max:500'],
             'medicamentos_ids.*' => ['integer', 'min:1', 'max:2147483647', 'exists:medicamentos,id_medicamento'],
-            'fecha_inicio' => ['nullable', 'date', 'date_format:Y-m-d', 'after_or_equal:2020-01-01', 'before_or_equal:' . $maxDate],
-            'fecha_fin' => ['nullable', 'date', 'date_format:Y-m-d', 'after_or_equal:fecha_inicio', 'before_or_equal:' . $maxDate],
+            'porcentajes_especificos' => ['nullable', 'array', 'max:500'],
+            'porcentajes_especificos.*' => ['nullable', 'numeric', 'min:1', 'max:100'],
+            'fecha_inicio' => ['nullable', 'date', 'date_format:Y-m-d', 'after_or_equal:2020-01-01', 'before_or_equal:'.$maxDate],
+            'fecha_fin' => ['nullable', 'date', 'date_format:Y-m-d', 'after_or_equal:fecha_inicio', 'before_or_equal:'.$maxDate],
         ]);
+
+        $nombreNormalizado = (string) preg_replace('/\s+/u', ' ', trim($data['nombre_convenio']));
+        if (HealthAgreement::whereRaw('LOWER(nombre_convenio) = ?', [mb_strtolower($nombreNormalizado)])->exists()) {
+            return back()
+                ->withInput()
+                ->withErrors(['nombre_convenio' => "Ya existe un convenio registrado con el nombre '{$nombreNormalizado}'."])
+                ->with('error', "Ya existe un convenio registrado con el nombre '{$nombreNormalizado}'.");
+        }
 
         $aplicaTodo = isset($data['aplica_todo_catalogo']) ? (bool) $data['aplica_todo_catalogo'] : true;
 
         $convenio = HealthAgreement::create([
-            'nombre_convenio' => trim($data['nombre_convenio']),
+            'nombre_convenio' => $nombreNormalizado,
             'porcentaje_descuento' => (float) $data['porcentaje_descuento'],
             'aplica_todo_catalogo' => $aplicaTodo,
+            'es_afiliacion_farmacia' => false,
+            'fuente_datos' => 'Configuración Administrativa',
             'fecha_inicio' => $data['fecha_inicio'] ?? null,
             'fecha_fin' => $data['fecha_fin'] ?? null,
             'activo' => true,
         ]);
 
         if (! $aplicaTodo && ! empty($data['medicamentos_ids'])) {
-            $syncData = [];
-            foreach ($data['medicamentos_ids'] as $idMed) {
-                $syncData[(int) $idMed] = ['activo' => true];
-            }
+            $syncData = $this->buildPivotSyncArray(
+                $data['medicamentos_ids'],
+                $data['porcentajes_especificos'] ?? [],
+                false
+            );
             $convenio->medicamentos()->sync($syncData);
         }
 
@@ -146,18 +173,30 @@ class HealthAgreementController extends Controller
             'aplica_todo_catalogo' => ['nullable', 'boolean'],
             'medicamentos_ids' => ['nullable', 'array', 'max:500'],
             'medicamentos_ids.*' => ['integer', 'min:1', 'max:2147483647', 'exists:medicamentos,id_medicamento'],
-            'fecha_inicio' => ['nullable', 'date', 'date_format:Y-m-d', 'after_or_equal:2020-01-01', 'before_or_equal:' . $maxDate],
-            'fecha_fin' => ['nullable', 'date', 'date_format:Y-m-d', 'after_or_equal:fecha_inicio', 'before_or_equal:' . $maxDate],
+            'porcentajes_especificos' => ['nullable', 'array', 'max:500'],
+            'porcentajes_especificos.*' => ['nullable', 'numeric', 'min:1', 'max:100'],
+            'fecha_inicio' => ['nullable', 'date', 'date_format:Y-m-d', 'after_or_equal:2020-01-01', 'before_or_equal:'.$maxDate],
+            'fecha_fin' => ['nullable', 'date', 'date_format:Y-m-d', 'after_or_equal:fecha_inicio', 'before_or_equal:'.$maxDate],
             'activo' => ['nullable', 'boolean'],
         ]);
 
         $convenio = HealthAgreement::findOrFail($idConvenio);
+        $nombreNormalizado = (string) preg_replace('/\s+/u', ' ', trim($data['nombre_convenio']));
+        if (HealthAgreement::where('id_convenio', '!=', $convenio->id_convenio)
+            ->whereRaw('LOWER(nombre_convenio) = ?', [mb_strtolower($nombreNormalizado)])
+            ->exists()) {
+            return back()
+                ->withInput()
+                ->withErrors(['nombre_convenio' => "Ya existe otro convenio con el nombre '{$nombreNormalizado}'."])
+                ->with('error', "Ya existe otro convenio con el nombre '{$nombreNormalizado}'.");
+        }
+
         $aplicaTodo = isset($data['aplica_todo_catalogo'])
             ? (bool) $data['aplica_todo_catalogo']
             : $convenio->aplica_todo_catalogo;
 
         $convenio->update([
-            'nombre_convenio' => trim($data['nombre_convenio']),
+            'nombre_convenio' => $nombreNormalizado,
             'porcentaje_descuento' => (float) $data['porcentaje_descuento'],
             'aplica_todo_catalogo' => $aplicaTodo,
             'fecha_inicio' => $data['fecha_inicio'] ?? null,
@@ -169,10 +208,11 @@ class HealthAgreementController extends Controller
             if ($aplicaTodo) {
                 $convenio->medicamentos()->detach();
             } else {
-                $syncData = [];
-                foreach ($data['medicamentos_ids'] ?? [] as $idMed) {
-                    $syncData[(int) $idMed] = ['activo' => true];
-                }
+                $syncData = $this->buildPivotSyncArray(
+                    $data['medicamentos_ids'] ?? [],
+                    $data['porcentajes_especificos'] ?? [],
+                    (bool) $convenio->es_afiliacion_farmacia
+                );
                 $convenio->medicamentos()->sync($syncData);
             }
         }
@@ -182,13 +222,39 @@ class HealthAgreementController extends Controller
             'nombre_convenio' => $convenio->nombre_convenio,
             'porcentaje_descuento' => $convenio->porcentaje_descuento,
             'aplica_todo_catalogo' => $convenio->aplica_todo_catalogo,
-            'fecha_inicio' => $convenio->fecha_inicio?->toDateString(),
-            'fecha_fin' => $convenio->fecha_fin?->toDateString(),
+            'productos_adheridos' => $aplicaTodo ? 'TODO_EL_CATALOGO' : count($data['medicamentos_ids'] ?? []),
             'activo' => $convenio->activo,
         ], $request->user());
 
         return redirect()->route('convenios.index')
-            ->with('success', "Convenio '{$convenio->nombre_convenio}' y su vademécum de medicamentos actualizados.");
+            ->with('success', "Cobertura y productos de '{$convenio->nombre_convenio}' actualizados correctamente.");
+    }
+
+    /**
+     * Sincroniza los convenios institucionales en tiempo real consultando el registro
+     * oficial de Datos Abiertos del Gobierno de Chile (datos.gob.cl · MINSAL/ISP D.S. 500).
+     */
+    public function syncOfficial(Request $request): RedirectResponse
+    {
+        if (! $request->user()?->hasPermission('convenios.manage')) {
+            abort(403, 'Solo el Administrador General puede sincronizar convenios con registros oficiales.');
+        }
+
+        $data = $request->validate([
+            'id_convenio' => ['nullable', 'integer', 'min:1', 'exists:convenios_salud,id_convenio'],
+        ]);
+
+        $onlyId = ! empty($data['id_convenio']) ? (int) $data['id_convenio'] : null;
+        $resultado = $this->officialSyncService->syncOfficialAgreements($onlyId, $request->user());
+
+        $modoLabel = $resultado['modo'] === 'TIEMPO_REAL'
+            ? 'Conexión en tiempo real exitosa'
+            : 'Actualizado con catálogo normativo local';
+
+        return redirect()->route('convenios.index')->with(
+            'success',
+            "{$modoLabel}: {$resultado['convenios_actualizados']} convenio(s) sincronizado(s) desde {$resultado['fuente']} ({$resultado['principios_oficiales_count']} principios activos verificados)."
+        );
     }
 
     public function toggleStatus(Request $request, int $idConvenio)
@@ -233,5 +299,44 @@ class HealthAgreementController extends Controller
 
         return redirect()->route('convenios.index')
             ->with('success', "Convenio '{$convenio->nombre_convenio}' deshabilitado.");
+    }
+
+    /**
+     * Construye el arreglo de sincronización pivote filtrando productos válidos y su porcentaje específico opcional.
+     *
+     * @param  array<int, int|string>  $medicamentosIds
+     * @param  array<int|string, mixed>  $porcentajesEspecificos
+     * @return array<int, array{activo: bool, porcentaje_especifico: ?float}>
+     */
+    private function buildPivotSyncArray(array $medicamentosIds, array $porcentajesEspecificos, bool $allowNonMedications): array
+    {
+        $cleanIds = array_values(array_unique(array_map('intval', $medicamentosIds)));
+        if (empty($cleanIds)) {
+            return [];
+        }
+
+        $validIdsQuery = Medication::whereIn('id_medicamento', $cleanIds);
+        if (! $allowNonMedications) {
+            $validIdsQuery->where('es_medicamento', true);
+        }
+        $allowedSet = array_flip($validIdsQuery->pluck('id_medicamento')->map(fn ($v) => (int) $v)->all());
+
+        $syncData = [];
+        foreach ($cleanIds as $idMed) {
+            if (! isset($allowedSet[$idMed])) {
+                continue;
+            }
+            $rawPct = $porcentajesEspecificos[$idMed] ?? null;
+            $pctEspecifico = ($rawPct !== null && $rawPct !== '' && is_numeric($rawPct))
+                ? min(100.0, max(1.0, round((float) $rawPct, 2)))
+                : null;
+
+            $syncData[$idMed] = [
+                'activo' => true,
+                'porcentaje_especifico' => $pctEspecifico,
+            ];
+        }
+
+        return $syncData;
     }
 }

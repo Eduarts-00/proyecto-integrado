@@ -11,11 +11,12 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BeautyPromotionController;
+use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HealthAgreementController;
 use App\Http\Controllers\InventoryController;
-use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\IspValidationController;
+use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -88,6 +89,8 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/pos/item/{idMedicamento}', [SaleController::class, 'updateItemQuantity'])->whereNumber('idMedicamento')->name('pos.update_qty');
         Route::delete('/pos/remove/{idMedicamento}', [SaleController::class, 'removeItem'])->whereNumber('idMedicamento')->name('pos.remove');
         Route::post('/pos/discount', [SaleController::class, 'applyHealthDiscount'])->name('pos.discount');
+        Route::post('/pos/rut', [SaleController::class, 'verifyOrClearRut'])->middleware('throttle:45,1')->name('pos.rut');
+        Route::post('/pos/afiliar', [SaleController::class, 'enrollCustomerInPos'])->middleware('throttle:30,1')->name('pos.enroll');
         Route::post('/pos/clear', [SaleController::class, 'clearCart'])->name('pos.clear');
         Route::post('/pos/request-isp', [SaleController::class, 'requestPrescriptionQueue'])->name('pos.request_isp');
         Route::post('/pos/checkout', [SaleController::class, 'processCheckout'])->middleware('throttle:60,1')->name('pos.checkout');
@@ -100,9 +103,15 @@ Route::middleware(['auth'])->group(function () {
      * ------------------------------------------------------------------------ */
     Route::middleware(['role:vendedor,quimico_farmaceutico,administrador'])->group(function () {
         Route::get('/convenios', [HealthAgreementController::class, 'index'])->name('convenios.index');
+        Route::get('/clientes', [CustomerController::class, 'index'])->name('clientes.index');
+        Route::post('/clientes', [CustomerController::class, 'store'])->middleware('throttle:30,1')->name('clientes.store');
     });
 
     Route::middleware(['role:administrador'])->group(function () {
+        Route::put('/clientes/{idCliente}', [CustomerController::class, 'update'])->whereNumber('idCliente')->name('clientes.update');
+        Route::patch('/clientes/{idCliente}/estado', [CustomerController::class, 'toggleStatus'])->whereNumber('idCliente')->name('clientes.toggle_status');
+        Route::post('/clientes/ofertas/enviar', [CustomerController::class, 'sendOfferCampaign'])->middleware('throttle:10,1')->name('clientes.offers.send');
+        Route::post('/convenios/sincronizar-oficial', [HealthAgreementController::class, 'syncOfficial'])->middleware('throttle:15,1')->name('convenios.sync_official');
         Route::post('/convenios', [HealthAgreementController::class, 'store'])->name('convenios.store');
         Route::put('/convenios/{idConvenio}', [HealthAgreementController::class, 'update'])->whereNumber('idConvenio')->name('convenios.update');
         Route::patch('/convenios/{idConvenio}/estado', [HealthAgreementController::class, 'toggleStatus'])->whereNumber('idConvenio')->name('convenios.toggle_status');
@@ -188,4 +197,3 @@ Route::middleware(['auth'])->group(function () {
 
 // Ruta comodín de respaldo: cualquier dirección inexistente redirige limpiamente al inicio sin exponer pantallas 404
 Route::fallback(fn () => redirect()->route('login'));
-

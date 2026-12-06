@@ -4,8 +4,10 @@
 
 @section('content')
 @php
-    $tieneConvenioActivo = $selectedConvenio && $selectedConvenio->esta_vigente && $selectedConvenio->porcentaje_descuento > 0;
+    $tieneConvenioActivo = ($selectedConvenio && $selectedConvenio->esta_vigente && $selectedConvenio->porcentaje_descuento > 0) || !empty($esAfiliadoFarmacia);
     $totalUnidadesCarro = collect($cartDetailed)->sum('cantidad');
+    $ahorroPotencialAfiliado = (float) ($liquidacion['ahorro_potencial_afiliado'] ?? 0);
+    $itemsConDctoAfiliadoCount = (int) ($liquidacion['items_con_dcto_afiliado_count'] ?? 0);
 @endphp
 
 <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -13,7 +15,7 @@
     <!-- ========================================================================= -->
     <!-- COLUMNA IZQUIERDA (7 cols): BUSCADOR PREDICTIVO + CATÁLOGO DE PRODUCTOS   -->
     <!-- ========================================================================= -->
-    <div class="xl:col-span-7 space-y-4">
+    <div id="pos-catalog-column" class="xl:col-span-7 space-y-4">
 
         @if($beautyPromotion->activa || auth()->user()->role === 'administrador')
             <section class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4" aria-labelledby="beauty-promotion-title">
@@ -30,7 +32,7 @@
                 </div>
                 <div class="flex flex-wrap gap-3 text-xs font-semibold text-blue-800">
                     @if($twoForOne)
-                        <a href="{{ route('pos.index', ['tipo' => 'cuidado']) }}" class="underline">Ver belleza</a>
+                        <a href="{{ route('pos.index', ['tipo' => 'cuidado']) }}" data-pos-async-link="catalog" class="underline">Ver belleza</a>
                     @endif
                     @if(auth()->user()->role === 'administrador')
                         <a href="{{ route('promociones.edit') }}" class="underline">Configurar 2x1</a>
@@ -48,13 +50,16 @@
                     <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
                         Buscar productos
                     </label>
-                    <form action="{{ route('pos.index') }}" method="GET" class="flex gap-1.5" autocomplete="off">
+                    <form data-pos-async="catalog" action="{{ route('pos.index') }}" method="GET" class="flex gap-1.5" autocomplete="off">
                         <input type="hidden" name="tipo" value="{{ $tipoCatalogo }}">
                         @if(($categoriaFiltro ?? '') !== '')
                             <input type="hidden" name="categoria" value="{{ $categoriaFiltro }}">
                         @endif
                         @if($soloConvenio ?? false)
                             <input type="hidden" name="solo_convenio" value="1">
+                        @endif
+                        @if($soloAfiliado ?? false)
+                            <input type="hidden" name="solo_afiliado" value="1">
                         @endif
                         <div class="relative flex-1">
                             <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-xs pointer-events-none">🔍</span>
@@ -98,7 +103,7 @@
                             Escáner Activo (F2)
                         </span>
                     </div>
-                    <form id="pos-barcode-form" action="{{ route('pos.add') }}" method="POST" class="flex gap-1.5" onsubmit="return handleBarcodeFormSubmit(event)">
+                    <form id="pos-barcode-form" data-pos-async="cart" action="{{ route('pos.add') }}" method="POST" class="flex gap-1.5" onsubmit="return handleBarcodeFormSubmit(event)">
                         @csrf
                         <div class="relative flex-1">
                             <input type="text"
@@ -127,13 +132,14 @@
 
             <nav class="flex flex-wrap gap-1.5" aria-label="Tipo de producto">
                 @foreach(['todos' => 'Todos', 'medicamentos' => 'Medicamentos', 'cuidado' => 'Belleza y cuidado'] as $tipo => $label)
-                    <a href="{{ route('pos.index', array_merge(request()->only(['q', 'solo_convenio']), ['tipo' => $tipo])) }}"
+                    <a href="{{ route('pos.index', array_merge(request()->only(['q', 'solo_convenio', 'solo_afiliado']), ['tipo' => $tipo])) }}"
+                       data-pos-async-link="catalog"
                        @if($tipoCatalogo === $tipo) aria-current="page" @endif
                        class="px-3 py-1.5 rounded-lg border text-xs font-bold {{ $tipoCatalogo === $tipo ? 'bg-blue-700 border-blue-700 text-white' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100' }}">{{ $label }}</a>
                 @endforeach
             </nav>
             <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <form id="pos-catalog-filters" action="{{ route('pos.index') }}" method="GET" class="flex flex-wrap items-center gap-2 text-xs w-full sm:w-auto">
+                <form id="pos-catalog-filters" data-pos-async="catalog" action="{{ route('pos.index') }}" method="GET" class="flex flex-wrap items-center gap-2 text-xs w-full sm:w-auto">
                     <input type="hidden" name="tipo" value="{{ $tipoCatalogo }}">
                     <input type="hidden" name="q" value="{{ $search }}">
                     <select id="pos-category-select" name="categoria" aria-label="Categoría" onchange="submitCatalogFilters()"
@@ -146,13 +152,23 @@
                         @endforeach
                     </select>
 
+                    @if($convenioAfiliacion)
+                        <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50/80 text-amber-950 font-bold text-xs cursor-pointer select-none">
+                            <input type="checkbox" id="pos-only-affiliated" name="solo_afiliado" value="1"
+                                   {{ ($soloAfiliado ?? false) ? 'checked' : '' }}
+                                   onchange="submitCatalogFilters()"
+                                   class="rounded border-amber-400 text-amber-700">
+                            <span>⭐ Con dcto. Afiliado</span>
+                        </label>
+                    @endif
+
                     @if($tieneConvenioActivo)
                         <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50/70 text-[#1E40AF] font-bold text-xs cursor-pointer select-none">
                             <input type="checkbox" id="pos-only-covered" name="solo_convenio" value="1"
                                    {{ ($soloConvenio ?? false) ? 'checked' : '' }}
                                    onchange="submitCatalogFilters()"
                                    class="rounded border-blue-300 text-[#1E40AF]">
-                            <span>🏷️ Solo cubiertos por {{ $selectedConvenio->nombre_convenio }}</span>
+                            <span>🏷️ Cubiertos por convenio activo</span>
                         </label>
                     @endif
                 </form>
@@ -170,17 +186,27 @@
                     @php
                         $stockVitrina = $med->stock_vitrina;
                         $primerLote = $med->lotes->first();
-                        $pctCat = $tieneConvenioActivo ? $selectedConvenio->obtenerPorcentajeParaMedicamento($med) : 0.0;
+                        $pctSaludCard = ($selectedConvenio && $selectedConvenio->esta_vigente)
+                            ? $selectedConvenio->obtenerPorcentajeParaMedicamento($med)
+                            : 0.0;
+                        $pctAfiliadoCard = ($convenioAfiliacion && $convenioAfiliacion->esta_vigente)
+                            ? $convenioAfiliacion->obtenerPorcentajeParaMedicamento($med)
+                            : 0.0;
+                        $pctCat = $tieneConvenioActivo
+                            ? (!empty($esAfiliadoFarmacia) ? max($pctSaludCard, $pctAfiliadoCard) : $pctSaludCard)
+                            : 0.0;
                         $precioConDcto = $pctCat > 0 ? round($med->precio_unitario * (1 - ($pctCat / 100)), 0) : $med->precio_unitario;
+                        $precioAfiliadoCard = $pctAfiliadoCard > 0 ? round($med->precio_unitario * (1 - ($pctAfiliadoCard / 100)), 0) : $med->precio_unitario;
                         $esRestringido = $med->tipo_controlado || $med->requiere_receta;
                     @endphp
-                    <div class="catalog-card p-3.5 rounded-xl border {{ $esRestringido ? 'border-red-200 bg-red-50/15' : 'border-slate-200 bg-slate-50/40 hover:border-blue-300' }} flex flex-col justify-between gap-3 transition"
+                    <div class="catalog-card p-3.5 rounded-xl border {{ $esRestringido ? 'border-red-200 bg-red-50/15' : ($pctAfiliadoCard > 0 && !$tieneConvenioActivo ? 'border-amber-200/90 bg-amber-50/10 hover:border-amber-400' : 'border-slate-200 bg-slate-50/40 hover:border-blue-300') }} flex flex-col justify-between gap-3 transition"
                          data-nombre="{{ mb_strtolower($med->nombre_comercial) }}"
                          data-principio="{{ mb_strtolower($med->principio_activo) }}"
                          data-lab="{{ mb_strtolower($med->laboratorio) }}"
                          data-categoria="{{ $med->categoria }}"
                          data-ean="{{ $med->codigo_barras }}"
-                         data-cubierto="{{ $pctCat > 0 ? '1' : '0' }}">
+                         data-cubierto="{{ $pctCat > 0 ? '1' : '0' }}"
+                         data-afiliado="{{ $pctAfiliadoCard > 0 ? '1' : '0' }}">
 
                         <div class="flex items-start justify-between gap-2">
                             <div class="shrink-0 flex flex-col items-center gap-1">
@@ -226,16 +252,19 @@
                                         <span class="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-900">2x1 hoy</span>
                                     @endif
 
-                                    @if($tieneConvenioActivo)
-                                        @if($pctCat > 0)
-                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-100 text-[#1E40AF] border border-blue-200 whitespace-nowrap">
-                                                🏷️ -{{ number_format($pctCat, 0) }}%
-                                            </span>
-                                        @else
-                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-medium bg-slate-200 text-slate-600 whitespace-nowrap">
-                                                Sin cobertura
-                                            </span>
-                                        @endif
+                                    @if($pctCat > 0)
+                                        <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                                            🏷️ -{{ number_format($pctCat, 0) }}% activo
+                                        </span>
+                                    @elseif($pctAfiliadoCard > 0)
+                                        <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap"
+                                              title="Producto con descuento para clientes afiliados a la farmacia">
+                                            ⭐ Afiliado -{{ number_format($pctAfiliadoCard, 0) }}%
+                                        </span>
+                                    @elseif($tieneConvenioActivo)
+                                        <span class="px-1.5 py-0.5 rounded text-[9px] font-medium bg-slate-200 text-slate-600 whitespace-nowrap">
+                                            Sin cobertura
+                                        </span>
                                     @endif
                                 </div>
 
@@ -262,6 +291,11 @@
                                     <div class="font-mono-code font-extrabold text-sm text-slate-900">
                                         ${{ number_format($med->precio_unitario, 0, ',', '.') }}
                                     </div>
+                                    @if($pctAfiliadoCard > 0)
+                                        <div class="text-[10px] font-mono-code font-bold text-amber-800 mt-0.5 whitespace-nowrap">
+                                            Socio: ${{ number_format($precioAfiliadoCard, 0, ',', '.') }}
+                                        </div>
+                                    @endif
                                 @endif
                             </div>
                         </div>
@@ -279,7 +313,7 @@
                             </div>
 
                             @if($stockVitrina > 0)
-                                <form action="{{ route('pos.add') }}" method="POST" class="flex items-center gap-1.5 shrink-0">
+                                <form data-pos-async="cart" action="{{ route('pos.add') }}" method="POST" class="flex items-center gap-1.5 shrink-0">
                                     @csrf
                                     <input type="hidden" name="id_medicamento" value="{{ $med->id_medicamento }}">
 
@@ -327,7 +361,7 @@
     <!-- ========================================================================= -->
     <!-- COLUMNA DERECHA FIJA (5 cols): TICKET / CARRITO DE COMPRAS + COBRO        -->
     <!-- ========================================================================= -->
-    <div class="xl:col-span-5 xl:sticky xl:top-16 space-y-4">
+    <div id="pos-cart-column" class="xl:col-span-5 xl:sticky xl:top-16 space-y-4">
 
         <div class="bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden flex flex-col">
 
@@ -344,7 +378,7 @@
                 </div>
 
                 @if(!empty($cartDetailed))
-                    <form action="{{ route('pos.clear') }}" method="POST">
+                    <form data-pos-async="both" action="{{ route('pos.clear') }}" method="POST">
                         @csrf
                         <button type="submit"
                                 class="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-400/30 text-red-200 text-[11px] font-semibold transition">
@@ -354,32 +388,147 @@
                 @endif
             </div>
 
-            <!-- Selector de Convenio de Salud -->
-            <div class="p-4 bg-slate-50 border-b border-slate-200">
-                <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                    🏥 Convenio de Salud / Previsión del Paciente
-                </label>
-                <form action="{{ route('pos.discount') }}" method="POST">
+            <!-- Campo Único de RUT en el Carrito (Vacío = Sin Convenio / Particular) -->
+            <div class="p-4 bg-slate-50/90 border-b border-slate-200 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <label for="pos-cart-rut-input" class="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        🪪 RUT del Cliente (Convenio / Afiliación)
+                    </label>
+                    <span class="text-[10px] font-semibold text-slate-400">
+                        Vacío = Sin convenio
+                    </span>
+                </div>
+
+                <form id="pos-rut-form" data-pos-async="both" action="{{ route('pos.rut') }}" method="POST" class="flex items-center gap-1.5" autocomplete="off">
                     @csrf
-                    <select name="id_convenio" onchange="this.form.submit()"
-                            class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:border-[#1E40AF] outline-none">
-                        @foreach($convenios as $conv)
-                            <option value="{{ $conv->id_convenio }}" {{ ($selectedConvenio?->id_convenio == $conv->id_convenio) ? 'selected' : '' }}>
-                                {{ $conv->nombre_convenio }} ({{ number_format($conv->porcentaje_descuento, 0) }}% bonificación)
-                            </option>
-                        @endforeach
-                    </select>
+                    <div class="relative flex-1">
+                        <input type="text"
+                               id="pos-cart-rut-input"
+                               name="rut"
+                               value="{{ $rutActivo }}"
+                               maxlength="12"
+                               placeholder="Dejar vacío (sin convenio) o ej: 17.456.820-0"
+                               oninput="formatPosRutField(this)"
+                               class="w-full px-3 py-2 pr-7 rounded-lg border border-slate-300 bg-white focus:border-[#1E40AF] focus:ring-2 focus:ring-blue-100 font-mono-code font-bold text-xs text-slate-900 outline-none">
+                        @if($rutActivo !== '')
+                            <button type="button"
+                                    onclick="clearPosCartRut()"
+                                    title="Limpiar RUT y volver a venta sin convenio"
+                                    class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-red-600 font-bold text-xs">
+                                ✕
+                            </button>
+                        @endif
+                    </div>
+                    <button type="submit"
+                            class="px-3.5 py-2 rounded-lg bg-[#1E40AF] hover:bg-blue-800 text-white text-xs font-bold shrink-0 shadow-2xs transition">
+                        Verificar
+                    </button>
                 </form>
-                @if($tieneConvenioActivo)
-                    <div class="mt-2 flex items-center justify-between text-[11px] text-[#1E40AF] bg-blue-50/80 border border-blue-200 rounded-lg px-2.5 py-1.5">
-                        <span class="font-semibold">
-                            @if($selectedConvenio->aplica_todo_catalogo)
-                                🌐 Descuento aplica a todo el catálogo
-                            @else
-                                💊 Cubre {{ $selectedConvenio->medicamentos->count() }} medicamentos adheridos
-                            @endif
-                        </span>
-                        <span class="font-extrabold">-{{ number_format($selectedConvenio->porcentaje_descuento, 0) }}%</span>
+
+                @if(!empty($selectedCustomer))
+                    <!-- Estado: Cliente Afiliado a la Farmacia -->
+                    <div class="p-2.5 rounded-xl bg-emerald-50/90 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[9px] font-extrabold uppercase">✓ Afiliado</span>
+                                <span class="font-bold text-slate-900 truncate">{{ $selectedCustomer->nombre_completo }}</span>
+                            </div>
+                            <div class="text-[11px] text-emerald-900 mt-0.5">
+                                @if($selectedConvenio && $selectedConvenio->porcentaje_descuento > 0)
+                                    Convenio: <strong>{{ $selectedConvenio->nombre_convenio }}</strong> (-{{ number_format($selectedConvenio->porcentaje_descuento, 0) }}%)
+                                @else
+                                    Descuentos de afiliado activos
+                                @endif
+                            </div>
+                        </div>
+                    </div>
+                @elseif($rutActivo !== '')
+                    <!-- Estado: RUT verificado en Switch Previsional (aún no afiliado a la farmacia) -->
+                    <div class="p-2.5 rounded-xl {{ $selectedConvenio ? 'bg-blue-50/90 border-blue-200' : 'bg-white border-slate-200' }} border space-y-2 text-xs">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                @if($selectedConvenio && $selectedConvenio->porcentaje_descuento > 0)
+                                    <div class="font-bold text-[#1E40AF]">
+                                        🏥 {{ $selectedConvenio->nombre_convenio }} (-{{ number_format($selectedConvenio->porcentaje_descuento, 0) }}% aplicado)
+                                    </div>
+                                    <div class="text-[10px] text-slate-500">Convenio verificado por RUT • No afiliado aún al Club</div>
+                                @else
+                                    <div class="font-bold text-slate-700">Sin convenio previsional activo para {{ $rutActivo }}</div>
+                                    <div class="text-[10px] text-slate-500">Se mantiene tarifa particular mientras no se afilie</div>
+                                @endif
+                            </div>
+                        </div>
+
+                        <details class="group border-t border-slate-200/80 pt-1.5">
+                            <summary class="cursor-pointer list-none flex items-center justify-between text-[11px] font-bold text-amber-900 hover:text-[#1E40AF] select-none">
+                                <span>
+                                    ⭐ + Afiliar este RUT a la farmacia
+                                    @if($ahorroPotencialAfiliado > 0)
+                                        (ahorraría ${{ number_format($ahorroPotencialAfiliado, 0, ',', '.') }} hoy)
+                                    @endif
+                                </span>
+                                <span class="text-[10px] group-open:rotate-180 transition">&#9662;</span>
+                            </summary>
+                            <form data-pos-async="both" action="{{ route('pos.enroll') }}" method="POST" class="mt-2 space-y-2">
+                                @csrf
+                                <input type="hidden" name="rut" value="{{ $rutActivo }}">
+                                @if($selectedConvenio)
+                                    <input type="hidden" name="id_convenio" value="{{ $selectedConvenio->id_convenio }}">
+                                @endif
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                    <input type="text" name="nombre_completo" required minlength="3" maxlength="80"
+                                           placeholder="Nombre completo *"
+                                           class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs">
+                                    <input type="email" name="email" maxlength="254"
+                                           placeholder="Email ofertas (opcional)"
+                                           class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs">
+                                </div>
+                                <label class="flex items-center gap-1.5 text-[10px] text-slate-600 cursor-pointer">
+                                    <input type="checkbox" name="acepta_ofertas" value="1" class="rounded border-slate-300 text-[#1E40AF]">
+                                    <span>Acepta recibir promociones y descuentos (Opt-in Ley 19.628)</span>
+                                </label>
+                                <button type="submit" class="w-full py-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] transition">
+                                    Guardar afiliación y aplicar descuentos
+                                </button>
+                            </form>
+                        </details>
+                    </div>
+                @elseif($ahorroPotencialAfiliado > 0)
+                    <!-- Estado: Sin convenio (RUT vacío), pero hay productos en el carro con descuento de afiliado -->
+                    <div class="p-2.5 rounded-xl bg-amber-50/90 border border-amber-300 text-xs space-y-1.5">
+                        <div class="text-amber-950 leading-snug">
+                            <strong>⭐ Descuento Afiliado disponible:</strong>
+                            {{ $itemsConDctoAfiliadoCount }} producto(s) del carro tienen rebaja de socio.
+                            Si el cliente desea afiliarse ahorra <strong class="font-mono-code text-emerald-800">${{ number_format($ahorroPotencialAfiliado, 0, ',', '.') }}</strong> en esta compra.
+                        </div>
+                        <details class="group pt-0.5">
+                            <summary class="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] font-extrabold text-[#1E40AF] hover:underline select-none">
+                                <span>+ Inscribir cliente ahora</span>
+                                <span class="text-[10px] group-open:rotate-180 transition">&#9662;</span>
+                            </summary>
+                            <form data-pos-async="both" action="{{ route('pos.enroll') }}" method="POST" class="mt-2 space-y-2">
+                                @csrf
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                    <input type="text" name="rut" required minlength="8" maxlength="12"
+                                           placeholder="RUT (ej: 17.456.820-0) *"
+                                           oninput="formatPosRutField(this)"
+                                           class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono-code font-bold text-xs">
+                                    <input type="text" name="nombre_completo" required minlength="3" maxlength="80"
+                                           placeholder="Nombre completo *"
+                                           class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs">
+                                </div>
+                                <input type="email" name="email" maxlength="254"
+                                       placeholder="Email para ofertas (opcional)"
+                                       class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs">
+                                <label class="flex items-center gap-1.5 text-[10px] text-slate-700 cursor-pointer">
+                                    <input type="checkbox" name="acepta_ofertas" value="1" class="rounded border-slate-300 text-[#1E40AF]">
+                                    <span>Autoriza recibir ofertas por correo (Opt-in Ley 19.628)</span>
+                                </label>
+                                <button type="submit" class="w-full py-1.5 px-3 rounded-lg bg-[#1E40AF] hover:bg-blue-800 text-white font-bold text-[11px] transition">
+                                    Afiliar y aplicar ahorro de ${{ number_format($ahorroPotencialAfiliado, 0, ',', '.') }}
+                                </button>
+                            </form>
+                        </details>
                     </div>
                 @endif
             </div>
@@ -412,7 +561,7 @@
             @endif
 
             <!-- Lista de Ítems del Carrito (con edición directa de cantidad) -->
-            <div class="divide-y divide-slate-100 max-h-[380px] overflow-y-auto">
+            <div id="pos-cart-items-scroll" class="divide-y divide-slate-100 max-h-[380px] overflow-y-auto">
                 @forelse($cartDetailed as $item)
                     @php
                         /** @var \App\Models\Medication $med */
@@ -456,23 +605,29 @@
                                 @if($promoLinea > 0)
                                     <p class="mt-1 text-[11px] font-bold text-blue-800">2x1 aplicado · Ahorra ${{ number_format($promoLinea, 0, ',', '.') }}</p>
                                 @endif
-                                @if($tieneConvenioActivo && $med->es_medicamento)
+                                @if(($precioLinea['descuento_convenio'] ?? 0) > 0)
                                     <div class="mt-1">
-                                        @if($cubierto)
-                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
-                                                ✓ -{{ number_format($pctLinea, 0) }}% {{ $selectedConvenio->nombre_convenio }} (Ahorra ${{ number_format($dctoLinea, 0, ',', '.') }})
-                                            </span>
-                                        @else
-                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">
-                                                Sin cobertura en {{ $selectedConvenio->nombre_convenio }}
-                                            </span>
-                                        @endif
+                                        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                            ✓ -{{ number_format($pctLinea, 0) }}% {{ $precioLinea['origen_descuento'] ?? 'Convenio' }} (Ahorra ${{ number_format($precioLinea['descuento_convenio'], 0, ',', '.') }})
+                                        </span>
+                                    </div>
+                                @elseif(($precioLinea['ahorro_potencial_afiliado'] ?? 0) > 0)
+                                    <div class="mt-1">
+                                        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-semibold">
+                                            ⭐ Afiliado -{{ number_format($precioLinea['pct_afiliado'], 0) }}% &rarr; ${{ number_format($precioLinea['copago_afiliado'], 0, ',', '.') }} (ahorra ${{ number_format($precioLinea['ahorro_potencial_afiliado'], 0, ',', '.') }})
+                                        </span>
+                                    </div>
+                                @elseif($tieneConvenioActivo && $med->es_medicamento)
+                                    <div class="mt-1">
+                                        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">
+                                            Sin cobertura en convenio actual
+                                        </span>
                                     </div>
                                 @endif
                             </div>
 
                             <!-- Botón eliminar ítem -->
-                            <form action="{{ route('pos.remove', $med->id_medicamento) }}" method="POST">
+                            <form data-pos-async="cart" action="{{ route('pos.remove', $med->id_medicamento) }}" method="POST">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit"
@@ -485,7 +640,7 @@
 
                         <!-- Control de Cantidad en vivo + Subtotal Línea -->
                         <div class="flex items-center justify-between pt-1">
-                            <form action="{{ route('pos.update_qty', $med->id_medicamento) }}" method="POST" class="flex items-center gap-1.5">
+                            <form data-pos-async="cart" action="{{ route('pos.update_qty', $med->id_medicamento) }}" method="POST" class="flex items-center gap-1.5">
                                 @csrf
                                 @method('PATCH')
                                 <span class="text-[11px] text-slate-500">Cant.:</span>
@@ -500,7 +655,7 @@
                                            value="{{ $item['cantidad'] }}"
                                            min="1"
                                            max="{{ $maxStockItem }}"
-                                           onchange="this.form.submit()"
+                                           onchange="this.form.requestSubmit()"
                                            class="w-11 text-center text-xs font-mono-code font-bold text-slate-900 py-1 border-x border-slate-200 outline-none">
                                     <button type="button"
                                             onclick="changeCartItemQty(this, 1, {{ $maxStockItem }})"
@@ -547,7 +702,7 @@
                     @php $descuentoConvenio = $liquidacion['descuento_total'] - $liquidacion['descuento_promocion']; @endphp
                     @if($descuentoConvenio > 0)
                         <div class="flex justify-between text-emerald-700 font-bold">
-                            <span>Bonificación {{ $selectedConvenio?->nombre_convenio }}</span>
+                            <span>Bonificación {{ $selectedConvenio?->nombre_convenio ?? ($convenioAfiliacion?->nombre_convenio ?? 'Afiliado') }}</span>
                             <span class="font-mono-code">-${{ number_format($descuentoConvenio, 0, ',', '.') }}</span>
                         </div>
                     @endif
@@ -765,10 +920,16 @@
     </div>
 </div>
 
+<script id="pos-catalog-json" type="application/json">@json($catalogoAutocompletado ?? [])</script>
 <script>
-    const POS_CATALOG = @json($catalogoAutocompletado ?? []);
+    let POS_CATALOG = JSON.parse(document.getElementById('pos-catalog-json')?.textContent || '[]');
     const POS_ADD_URL = "{{ route('pos.add') }}";
     const CSRF_TOKEN = "{{ csrf_token() }}";
+    window.syncPosCatalogData = function(nextCatalog) {
+        if (Array.isArray(nextCatalog)) {
+            POS_CATALOG = nextCatalog;
+        }
+    };
 
     // Incrementar/disminuir cantidad en las tarjetas del catálogo
     function stepInputQty(btn, delta, maxStock) {
@@ -780,7 +941,7 @@
         input.value = next;
     }
 
-    // Cambiar cantidad directamente en un ítem del carrito y enviar actualización
+    // Cambiar cantidad directamente en un ítem del carrito y enviar actualización sin recargar
     function changeCartItemQty(btn, delta, maxStock) {
         const form = btn.closest('form');
         const input = form.querySelector('input[name="cantidad"]');
@@ -789,7 +950,7 @@
         if (next < 1) next = 1;
         if (next > maxStock) next = maxStock;
         input.value = next;
-        form.submit();
+        form.requestSubmit();
     }
 
     // Normalizar texto sin tildes para búsqueda predictiva
@@ -819,10 +980,12 @@
         const clearBtn = document.getElementById('btn-clear-search');
         const catSelect = document.getElementById('pos-category-select');
         const onlyCovCheck = document.getElementById('pos-only-covered');
+        const onlyAffCheck = document.getElementById('pos-only-affiliated');
         const rawQuery = (searchInput ? searchInput.value : '').trim();
         const q = normStr(rawQuery);
         const cat = catSelect ? catSelect.value : '';
         const onlyCovered = onlyCovCheck ? onlyCovCheck.checked : false;
+        const onlyAffiliated = onlyAffCheck ? onlyAffCheck.checked : false;
 
         if (clearBtn) {
             clearBtn.classList.toggle('hidden', rawQuery === '');
@@ -836,12 +999,14 @@
             const ean = normStr(card.getAttribute('data-ean'));
             const cardCat = card.getAttribute('data-categoria') || '';
             const cardCubierto = card.getAttribute('data-cubierto') === '1';
+            const cardAfiliado = card.getAttribute('data-afiliado') === '1';
 
             const matchQ = !q || nombre.includes(q) || principio.includes(q) || lab.includes(q) || ean.includes(q) || normStr(cardCat).includes(q);
             const matchCat = !cat || cardCat === cat;
             const matchCov = !onlyCovered || cardCubierto;
+            const matchAff = !onlyAffiliated || cardAfiliado;
 
-            if (matchQ && matchCat && matchCov) {
+            if (matchQ && matchCat && matchCov && matchAff) {
                 card.classList.remove('hidden');
                 visibleCount++;
             } else {
@@ -864,7 +1029,7 @@
     function submitCatalogFilters() {
         const form = document.getElementById('pos-catalog-filters');
         form.elements.q.value = document.getElementById('pos-search-input').value.trim();
-        form.submit();
+        form.requestSubmit();
     }
 
     function renderAutocompleteSuggestions(rawQuery, q) {
@@ -912,6 +1077,7 @@
             const safeId = parseInt(m.id_medicamento, 10) || 0;
             const safeStock = parseInt(m.stock_vitrina, 10) || 0;
             const safePct = parseInt(m.pct_convenio, 10) || 0;
+            const safePctAfiliado = parseInt(m.pct_afiliado, 10) || 0;
             const safeNombre = escapePosHtml(m.nombre_comercial);
             const safePrincipio = escapePosHtml(m.principio_activo);
             const safeLab = escapePosHtml(m.laboratorio);
@@ -921,17 +1087,20 @@
                 : `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-emerald-100 text-emerald-700">Venta Libre</span>`;
 
             const badgeConvenio = safePct > 0
-                ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-100 text-[#1E40AF]">🏷️ -${safePct}%</span>`
-                : '';
+                ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">🏷️ -${safePct}% activo</span>`
+                : (safePctAfiliado > 0
+                    ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-300">⭐ Afiliado -${safePctAfiliado}%</span>`
+                    : '');
 
             const precioHtml = safePct > 0
                 ? `<div class="text-[10px] font-mono-code text-slate-400 line-through">${fmtClpJs(m.precio_unitario)}</div>
                    <div class="font-mono-code font-extrabold text-xs text-emerald-700">${fmtClpJs(m.precio_con_descuento)}</div>`
-                : `<div class="font-mono-code font-extrabold text-xs text-slate-900">${fmtClpJs(m.precio_unitario)}</div>`;
+                : `<div class="font-mono-code font-extrabold text-xs text-slate-900">${fmtClpJs(m.precio_unitario)}</div>`
+                  + (safePctAfiliado > 0 ? `<div class="text-[10px] font-mono-code font-bold text-amber-800">Socio: ${fmtClpJs(m.precio_afiliado)}</div>` : '');
 
             const actionHtml = safeStock > 0
-                ? `<form action="${escapePosHtml(POS_ADD_URL)}" method="POST" class="flex items-center gap-1.5 shrink-0">
-                       <input type="hidden" name="_token" value="${escapePosHtml(CSRF_TOKEN)}">
+                ? `<form data-pos-async="cart" action="${escapePosHtml(POS_ADD_URL)}" method="POST" class="flex items-center gap-1.5 shrink-0">
+                       <input type="hidden" name="_token" value="${escapePosHtml(document.querySelector('meta[name=csrf-token]')?.content || CSRF_TOKEN)}">
                        <input type="hidden" name="id_medicamento" value="${safeId}">
                        <input type="number" name="cantidad" value="1" min="1" max="${safeStock}"
                               title="Cantidad a agregar"
@@ -1074,10 +1243,32 @@
         return true;
     }
 
-    document.addEventListener('DOMContentLoaded', function() {
-        document.querySelectorAll('[data-checkout-document]').forEach(section => {
+    function formatPosRutField(input) {
+        const clean = String(input.value || '').replace(/[^0-9kK]/g, '').toUpperCase().slice(0, 9);
+        if (clean.length <= 1) {
+            input.value = clean;
+            return;
+        }
+        const body = clean.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+        const dv = clean.slice(-1);
+        input.value = `${body}-${dv}`;
+    }
+
+    function clearPosCartRut() {
+        const input = document.getElementById('pos-cart-rut-input');
+        const form = document.getElementById('pos-rut-form');
+        if (!input || !form) return;
+        input.value = '';
+        form.requestSubmit();
+    }
+
+    function bindPosInvoiceToggles(root = document) {
+        root.querySelectorAll('[data-checkout-document]').forEach(section => {
+            if (section.dataset.boundInvoiceToggle === '1') return;
+            section.dataset.boundInvoiceToggle = '1';
             const selector = section.querySelector('select');
             const fields = section.querySelector('[data-invoice-fields]');
+            if (!selector || !fields) return;
             function updateInvoiceFields() {
                 const invoice = selector.value === 'FACTURA';
                 fields.disabled = !invoice;
@@ -1087,6 +1278,11 @@
             window.addEventListener('pageshow', updateInvoiceFields);
             updateInvoiceFields();
         });
+    }
+    window.bindPosInvoiceToggles = bindPosInvoiceToggles;
+
+    document.addEventListener('DOMContentLoaded', function() {
+        bindPosInvoiceToggles(document);
         const searchInput = document.getElementById('pos-search-input');
         const wrapper = document.getElementById('search-autocomplete-wrapper');
         const dropdown = document.getElementById('autocomplete-dropdown');

@@ -26,17 +26,22 @@ class User extends Authenticatable
      * Al iniciar sesión con estas claves iniciales, el sistema exige actualizarlas.
      */
     public const DEFAULT_TEMP_PASSWORD = 'farmacia123';
+
     public const DEFAULT_TEMP_PIN = '1234';
 
     private ?string $checkedTempPasswordHash = null;
+
     private bool $cachedRequiresPasswordChange = false;
+
     private ?string $checkedTempPinQfHash = null;
+
     private bool $cachedHasDefaultQfPin = false;
 
     /* ------------------------------------------------------------------------
      * BLOQUE 1: Configuración de Tabla, Clave Primaria y Atributos Asignables
      * ------------------------------------------------------------------------ */
     protected $table = 'usuarios';
+
     protected $primaryKey = 'id_usuario';
 
     protected $fillable = [
@@ -168,6 +173,8 @@ class User extends Authenticatable
                 'Can_Sell_OTC',
                 'pos.view',
                 'pos.sell',
+                'clientes.view',
+                'clientes.create',
                 'convenios.view',
                 'inventario.view_vitrina',
             ],
@@ -178,6 +185,8 @@ class User extends Authenticatable
                 'Can_Deactivate_Medications',
                 'pos.view',
                 'pos.sell',
+                'clientes.view',
+                'clientes.create',
                 'autorizaciones.view',
                 'autorizaciones.manage',
                 'libro_isp.view',
@@ -203,6 +212,10 @@ class User extends Authenticatable
                 'inventario.manage',
                 'convenios.view',
                 'convenios.manage',
+                'clientes.view',
+                'clientes.create',
+                'clientes.manage',
+                'clientes.offers',
                 'usuarios.manage',
                 'auditoria.view',
             ],

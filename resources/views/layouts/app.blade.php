@@ -5,13 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'FarmaNet Pro — Sistema de Gestión Farmacéutica')</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    @if (file_exists(public_path('build/manifest.json')) || file_exists(public_path('hot')))
+        @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @else
+        <script src="https://cdn.tailwindcss.com"></script>
+    @endif
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ asset('css/farmanet-feedback.css') }}">
     <script src="{{ asset('js/farmanet-feedback.js') }}" defer></script>
     <script src="{{ asset('js/farmanet-pin.js') }}" defer></script>
+    <script src="{{ asset('js/farmanet-ux.js') }}" defer></script>
     <style>
         body { font-family: 'Inter', sans-serif; background-color: #F8FAFC; color: #0F172A; }
         .font-mono-code { font-family: 'JetBrains Mono', monospace; }
@@ -26,35 +31,35 @@
             40%, 80% { transform: translateX(4px); }
         }
         .animate-shake { animation: shake-error 0.32s ease-in-out; }
+        @media (min-width: 1024px) {
+            #sidebar-menu {
+                transition: width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.18s ease, border-width 0.2s ease;
+            }
+            #sidebar-menu > div {
+                min-width: 16rem;
+            }
+            html.sidebar-is-collapsed #sidebar-menu {
+                width: 0 !important;
+                min-width: 0 !important;
+                opacity: 0;
+                overflow: hidden !important;
+                border-right-width: 0 !important;
+                pointer-events: none;
+            }
+            html:not(.sidebar-is-collapsed) .sidebar-collapsed-only {
+                display: none;
+            }
+        }
     </style>
+    <script>
+        try {
+            if (localStorage.getItem('farmanet:sidebar-collapsed') === '1') {
+                document.documentElement.classList.add('sidebar-is-collapsed');
+            }
+        } catch {}
+    </script>
 </head>
 <body class="min-h-screen flex flex-col lg:flex-row bg-[#F8FAFC] text-[#0F172A]">
-
-    @php
-        /** @var \App\Models\User $currentUser */
-        $currentUser = auth()->user();
-        $role = $currentUser?->role ?? 'vendedor';
-        $pendingIspCount = \App\Models\IspLog::where('estado', 'PENDIENTE')->count();
-        $invServiceLayout = app(\App\Services\InventoryService::class);
-        $lowStockAlertsLayout = $invServiceLayout->checkLowStockAlerts();
-        $lowStockCountLayout = $lowStockAlertsLayout->count();
-        $fefoAlertsCountLayout = $invServiceLayout->checkExpiryAlerts(30)->count();
-        $auditIntegrityLayout = $role === 'administrador'
-            ? app(\App\Services\AuditLogService::class)->verifyChainIntegrity()
-            : true;
-        $quickSwitchUsers = \App\Models\User::with('rol')
-            ->where('activo', true)
-            ->where('acceso_rapido', true)
-            ->orderBy('id_usuario', 'asc')
-            ->get();
-
-        $badgeColors = [
-            'vendedor' => 'bg-blue-600/30 text-blue-300 border-blue-400/30',
-            'quimico_farmaceutico' => 'bg-emerald-600/30 text-emerald-300 border-emerald-400/30',
-            'bodeguero' => 'bg-amber-600/30 text-amber-300 border-amber-400/30',
-            'administrador' => 'bg-purple-600/30 text-purple-300 border-purple-400/30',
-        ];
-    @endphp
 
     <!-- Barra Superior para Dispositivos Móviles -->
     <div class="lg:hidden bg-[#0F172A] text-white px-4 py-3 flex items-center justify-between border-b border-slate-800">
@@ -84,15 +89,23 @@
     <!-- Barra Lateral de Navegación (Menú Principal) -->
     <aside id="sidebar-menu" class="hidden lg:flex flex-col w-full lg:w-64 lg:sticky lg:top-0 lg:h-screen bg-[#0F172A] text-white shrink-0 justify-between border-r border-slate-800 overflow-y-auto">
         <div>
-            <!-- Encabezado Institucional de Marca -->
-            <div class="p-5 flex items-center gap-3 border-b border-slate-800/80">
-                <div class="w-9 h-9 rounded-lg bg-[#1E40AF] flex items-center justify-center font-extrabold text-white shadow-inner">
-                    Rx
+            <!-- Encabezado Institucional de Marca + Botón Ocultar Panel -->
+            <div class="p-5 flex items-center justify-between gap-2 border-b border-slate-800/80">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-lg bg-[#1E40AF] flex items-center justify-center font-extrabold text-white shadow-inner shrink-0">
+                        Rx
+                    </div>
+                    <div class="min-w-0">
+                        <h1 class="font-bold text-sm tracking-tight text-white truncate">FarmaNet Pro</h1>
+                        <p class="text-[11px] text-slate-400 truncate">Sistema de Farmacia</p>
+                    </div>
                 </div>
-                <div>
-                    <h1 class="font-bold text-sm tracking-tight text-white">FarmaNet Pro</h1>
-                    <p class="text-[11px] text-slate-400">Sistema de Farmacia</p>
-                </div>
+                <button type="button"
+                        onclick="toggleDesktopSidebar()"
+                        title="Esconder panel lateral (Alt + B)"
+                        class="hidden lg:inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-bold transition shrink-0">
+                    «
+                </button>
             </div>
 
             <!-- Perfil Activo (con acceso directo a Mi Perfil y Cerrar Sesión bien distribuidos) -->
@@ -182,6 +195,10 @@
                            class="flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition {{ request()->routeIs('convenios.*') ? 'bg-[#1E40AF] text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
                             <span class="flex items-center gap-2.5">🏥 Convenios</span>
                         </a>
+                        <a href="{{ route('clientes.index') }}"
+                           class="flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition {{ request()->routeIs('clientes.*') ? 'bg-[#1E40AF] text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                            <span class="flex items-center gap-2.5">🪪 Clientes y Club</span>
+                        </a>
                     @endif
 
                     @if($role === 'administrador')
@@ -246,6 +263,14 @@
         <!-- Barra de Estado Superior (Fija arriba con Alertas Globales de Recetas ISP, Control de Stock, FEFO y Cerrar Sesión) -->
         <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
             <div class="flex items-center gap-3">
+                <button type="button"
+                        id="btn-header-sidebar-toggle"
+                        onclick="toggleDesktopSidebar()"
+                        title="Mostrar o esconder el panel lateral (Alt + B)"
+                        class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold text-xs transition shadow-2xs">
+                    <span>☰</span>
+                    <span class="sidebar-collapsed-only font-bold text-[#1E40AF]">Menú</span>
+                </button>
                 <span class="inline-flex items-center gap-1.5 text-emerald-600 font-medium">
                     <span class="w-2 h-2 rounded-full bg-[#10B981]"></span>
                     Sistema en línea
@@ -364,7 +389,7 @@
         </header>
 
         <!-- Alertas y Notificaciones de Estado de la Sesión -->
-        <div class="px-6 pt-4 space-y-2">
+        <div id="global-flash-alerts" class="px-6 pt-4 space-y-2">
             @if(session('success'))
                 <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium flex items-center justify-between">
                     <span>✅ {{ session('success') }}</span>
@@ -400,6 +425,9 @@
             @yield('content')
         </main>
     </div>
+
+    <!-- Pila Flotante de Notificaciones Rápidas (visible sin subir al inicio) -->
+    <div id="farmanet-toast-stack" aria-live="polite" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
 
     <!-- Modal de Cambio Rápido de Sesión con PIN de 4 Dígitos -->
     <div id="modal-cambio-sesion-pin" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1356,6 +1384,21 @@
                 }
             });
         }
+
+        window.toggleDesktopSidebar = function() {
+            const root = document.documentElement;
+            const collapsed = root.classList.toggle('sidebar-is-collapsed');
+            try {
+                localStorage.setItem('farmanet:sidebar-collapsed', collapsed ? '1' : '0');
+            } catch {}
+        };
+
+        document.addEventListener('keydown', function(e) {
+            if (e.altKey && (e.key === 'b' || e.key === 'B')) {
+                e.preventDefault();
+                window.toggleDesktopSidebar();
+            }
+        });
     </script>
     <x-farmanet-feedback />
 </body>

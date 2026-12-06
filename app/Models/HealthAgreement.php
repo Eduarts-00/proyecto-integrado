@@ -22,12 +22,16 @@ class HealthAgreement extends Model
 
     // BLOQUE 1: Configuración de tabla y atributos del convenio
     protected $table = 'convenios_salud';
+
     protected $primaryKey = 'id_convenio';
 
     protected $fillable = [
         'nombre_convenio',
         'porcentaje_descuento',
         'aplica_todo_catalogo',
+        'es_afiliacion_farmacia',
+        'fuente_datos',
+        'ultima_sincronizacion_at',
         'fecha_inicio',
         'fecha_fin',
         'activo',
@@ -38,10 +42,27 @@ class HealthAgreement extends Model
         return [
             'porcentaje_descuento' => 'float',
             'aplica_todo_catalogo' => 'boolean',
+            'es_afiliacion_farmacia' => 'boolean',
+            'ultima_sincronizacion_at' => 'datetime',
             'fecha_inicio' => 'date',
             'fecha_fin' => 'date',
             'activo' => 'boolean',
         ];
+    }
+
+    /**
+     * Retorna el programa propio de afiliación de la farmacia (Club FarmaNet) si se encuentra vigente.
+     */
+    public static function afiliacionFarmacia(): ?self
+    {
+        return static::with('medicamentos')
+            ->vigentes()
+            ->where(function (Builder $q) {
+                $q->where('es_afiliacion_farmacia', true)
+                    ->orWhere('nombre_convenio', 'Club FarmaNet Preferente');
+            })
+            ->orderByDesc('es_afiliacion_farmacia')
+            ->first();
     }
 
     // BLOQUE 2: Relaciones con Ventas (1:N) y Vademécum de Medicamentos (N:M)
@@ -82,12 +103,14 @@ class HealthAgreement extends Model
             return 0.0;
         }
 
-        $esMedicamento = $medicamento instanceof Medication
-            ? $medicamento->es_medicamento
-            : Medication::whereKey($medicamento)->value('es_medicamento');
+        if (! $this->es_afiliacion_farmacia) {
+            $esMedicamento = $medicamento instanceof Medication
+                ? $medicamento->es_medicamento
+                : Medication::whereKey($medicamento)->value('es_medicamento');
 
-        if ($esMedicamento === false) {
-            return 0.0;
+            if ($esMedicamento === false) {
+                return 0.0;
+            }
         }
 
         if ($this->aplica_todo_catalogo) {

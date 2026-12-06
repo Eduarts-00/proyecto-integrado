@@ -503,7 +503,10 @@ class DatabaseSeeder extends Seeder
             'subtotal_linea' => 80000,
         ]);
 
-        $this->call(PersonalCareSeeder::class);
+        $this->call([
+            PersonalCareSeeder::class,
+            CustomerLoyaltySeeder::class,
+        ]);
 
         // 7. Registro Inicial en la Persistencia Documental NoSQL (MongoDB / BSON Audit Log - Página 39)
         $auditService = app(AuditLogService::class);

@@ -8,42 +8,84 @@
 
 ## Descripción del Proyecto
 
-**FarmaNet Pro** es una plataforma web integral desarrollada en **Laravel 11 (PHP 8.3)** para la simulación operativa, logística y regulatoria de un establecimiento farmacéutico privado en Chile, concebida bajo el principio de **Seguridad por Diseño (*Security by Design*)** y el paradigma arquitectónico **4+1 Vistas de Philippe Kruchten**.
+**FarmaNet Pro** es una plataforma web integral desarrollada en **Laravel 12 (PHP 8.2+)** para la operación comercial, logística y regulatoria de un establecimiento farmacéutico privado en Chile, concebida bajo el principio de **Seguridad por Diseño (*Security by Design*)** y el paradigma arquitectónico **4+1 Vistas de Philippe Kruchten**.
 
 ### Módulos Principales
-1. **Inicio de Sesión y Acceso Rápido por Rol (RBAC / NIST SP 800-63B)**: Validación de RUN chileno (Módulo 11), contraseñas hasheadas con Bcrypt/Argon2id y selector rápido de demostración para los 4 perfiles institucionales.
-2. **Terminal Punto de Venta (POS)**: Búsqueda reactiva por nombre comercial, principio activo o código de barras, asignación automática de lote por regla **FEFO (*First Expired, First Out*)** con bloqueo pesimista (`SELECT ... FOR UPDATE`), cálculo en vivo de copagos de salud y bloqueo automático ante medicamentos sujetos a control del **ISP (Receta Retenida)**.
-3. **Módulo de Convenios de Salud y Copagos**: Gestión de convenios públicos y privados (Fonasa A/B/C/D, Isapres Banmédica, Colmena, Cruz Blanca y garantías GES/AUGE).
-4. **Bandeja de Autorización de Recetas Retenidas (Químico Farmacéutico) y Libro Control ISP Digital**: Cola en vivo de validaciones pendientes, verificación de segundo factor mediante **PIN Criptográfico Q.F. (`4421`)** y generación de sello inmutable `SHA-256`.
-5. **Panel de Gestión Logística de Inventario (FEFO)**: Segregación física estricta entre **Bodega** y **Vitrina**, semáforo cromático de caducidad (`<20 días` crítico rojo, `20-30 días` alerta ámbar, `>30 días` óptimo verde), recepción de remesas y traspaso asistido Bodega → Vitrina con bloqueo de insumos vencidos.
-6. **Dashboard Gerencial y Analítica**: KPIs en tiempo real, gráficos de tendencias de ingresos y rotación Pareto, alertas FEFO y exportación de reportes a **PDF vectorial** y **Excel (CSV)**.
-7. **Mantenedor de Usuarios RBAC y Auditoría Forense NoSQL (MongoDB / JSON-BSON)**: Administración de privilegios y visor de documentos inmutables de auditoría forense encadenados con `SHA-256`.
+1. **Inicio de Sesión y Acceso Rápido por Rol (RBAC / NIST SP 800-63B)**: Validación de RUN chileno (Módulo 11), contraseñas hasheadas con Bcrypt, comparación en tiempo constante y selector rápido de turno validado con PIN de 4 dígitos.
+2. **Terminal Punto de Venta (POS)**: Búsqueda reactiva por nombre comercial, principio activo o código de barras (con soporte de multiplicador láser `3*EAN`), asignación automática de lote por regla **FEFO (*First Expired, First Out*)** con bloqueo pesimista (`SELECT ... FOR UPDATE`), cálculo en vivo de copagos y bloqueo automático ante medicamentos sujetos a control del **ISP (Receta Retenida)**.
+3. **Módulo de Convenios de Salud y Descuentos de Afiliación**: Administración diferenciada del programa propio de afiliación de la farmacia (con adición/retiro de medicamentos y productos de cuidado personal y porcentaje específico por ítem) y de los convenios institucionales (Fonasa A/B/C/D, GES/AUGE, Isapres y Cajas), incluyendo **sincronización en tiempo real** contra la API de Datos Abiertos del Gobierno de Chile (`datos.gob.cl` · MINSAL/ISP D.S. N° 500).
+4. **Bandeja de Autorización de Recetas Retenidas (Químico Farmacéutico) y Libro Control ISP Digital**: Cola en vivo de validaciones pendientes, verificación de segundo factor mediante **PIN Criptográfico Q.F. (`4421`)**, aislamiento por medicamento/cantidad y generación de sello inmutable `SHA-256`.
+5. **Panel de Gestión Logística de Inventario (FEFO)**: Segregación estricta entre **Bodega** y **Vitrina**, exclusión automática de lotes caducados, semáforo cromático de caducidad (`<20 días` crítico rojo, `20-30 días` alerta ámbar, `>30 días` óptimo verde), recepción de remesas, traspasos y bajas sanitarias (D.S. 466).
+6. **Dashboard Gerencial y Analítica**: KPIs en tiempo real, gráficos de tendencias de ingresos y rotación Pareto, alertas FEFO y exportación de reportes a **PDF** y **Microsoft Excel (`.xlsx` OpenXML nativo)**.
+7. **Mantenedor de Usuarios RBAC y Auditoría Forense (SHA-256)**: Administración de privilegios con Segregación de Funciones (SoD), exportación auditada (`.xlsx`, `.csv` protegido contra Formula Injection, `.json`, PDF) y verificación criptográfica de integridad de bloques.
+8. **Clientes Afiliados y Verificación Directa por RUT en Carrito**: Campo único de RUT integrado en el carrito POS (vacío = venta particular sin convenio; con RUT = verificación instantánea de afiliación y convenios sin ventanas intrusivas), marcación visible de productos con descuento directo de socio incluso en ventas sin convenio para invitar al cliente, control de consentimiento *Opt-in* (Ley N° 19.628 / Ley N° 21.719) y envío auditado de campañas promocionales.
+
+---
+
+## Arquitectura del Repositorio
+
+```text
+├── app/
+│   ├── Http/
+│   │   ├── Controllers/       # Controladores HTTP desacoplados por contexto de negocio
+│   │   └── Middleware/        # RBAC (EnsureRole), cabeceras OWASP/HTTPS (SecureHttp) y Anti-IDOR/XSS
+│   ├── Mail/                  # Mailable transaccional para despacho de comprobantes en PDF
+│   ├── Models/                # Modelos Eloquent, relaciones, cifrado AES-256 y reglas de entidad
+│   ├── Providers/             # Definición de Gates RBAC, View Composers y blindaje en producción
+│   ├── Services/              # Lógica de dominio (SaleService, InventoryService, AuditLogService, etc.)
+│   └── View/Composers/        # AppLayoutComposer (inyección limpia de alertas globales en el layout)
+├── config/                    # Configuración de aplicación, sesiones cifradas, correo y proxies
+├── database/
+│   ├── factories/             # UserFactory compatible con RUN Módulo 11 y estados por rol
+│   ├── migrations/            # Esquema relacional e historial evolutivo versionado
+│   └── seeders/               # Catálogo farmacéutico, cuidado personal, convenios y usuarios demo
+├── docs/demo/                 # Demostración portátil autocontenida (HTML offline)
+├── public/                    # Punto de entrada web, activos estáticos y catálogo fotográfico
+├── resources/views/           # Vistas Blade responsivas, comprobantes térmicos (58/80 mm) y actas PDF
+├── routes/                    # Rutas web firmadas/protegidas (web.php) y comandos CLI (console.php)
+├── tests/                     # Suites automatizadas Unit y Feature (PHPUnit)
+└── .github/workflows/ci.yml   # Pipeline CI automatizado (Composer, Laravel Pint, PHPUnit y Vite)
+```
+
+Para conocer en detalle los controles defensivos del sistema, revisa [SECURITY.md](SECURITY.md).  
+Para instrucciones de puesta en producción en la nube (EC2, ALB + HTTPS, RDS, S3 y SES), revisa [docs/AWS_DEPLOYMENT.md](docs/AWS_DEPLOYMENT.md).
 
 ---
 
 ## Credenciales de Demostración
 
-| Rol Institucional | Nombre | RUN | Contraseña | PIN Q.F. |
-| :--- | :--- | :--- | :--- | :--- |
-| **Vendedor (POS)** | Ana Torres | `12.345.678-5` | `Password123!` | — |
-| **Químico Farmacéutico** | Químico Carlos Vega | `11.222.333-4` | `Password123!` | `4421` |
-| **Bodeguero (FEFO)** | Luis Pinto | `15.432.876-5` | `Password123!` | — |
-| **Administrador General** | María Salinas | `10.111.222-3` | `Password123!` | — |
+| Rol Institucional | Nombre | RUN | Contraseña | PIN Turno | PIN Q.F. |
+| :--- | :--- | :--- | :--- | :---: | :---: |
+| **Vendedor (POS)** | Ana Torres | `12.345.678-5` | `Password123!` | `1234` | — |
+| **Químico Farmacéutico** | Químico Carlos Vega | `11.222.333-4` | `Password123!` | `1234` | `4421` |
+| **Bodeguero (FEFO)** | Luis Pinto | `15.432.876-5` | `Password123!` | `1234` | — |
+| **Administrador General** | María Salinas | `10.111.222-3` | `Password123!` | `1234` | — |
 
 ---
 
-## Instalación y Ejecución Local
+## Requisitos e Instalación Local
+
+### Requisitos Previos
+- **PHP >= 8.2** con extensiones `bcmath`, `ctype`, `fileinfo`, `json`, `mbstring`, `openssl`, `pdo_mysql` / `pdo_sqlite`, `xml`, `zip`.
+- **Composer >= 2.x**.
+- **MySQL 8.0+ / MariaDB 10.5+** (por defecto en `.env.example`) o **SQLite** para ejecución ligera.
+- *(Opcional)* **Node.js >= 20 LTS** para compilación de assets con Vite.
+
+### Instalación Paso a Paso
 
 ```bash
 # 1. Instalar dependencias de PHP
 composer install
 
-# 2. Configurar variables de entorno y clave de cifrado AES-256
+# 2. Configurar variables de entorno y llave maestra AES-256
 cp .env.example .env
 php artisan key:generate
 
-# 3. Crear base de datos SQLite (o configurar MySQL 8.0 en .env) y ejecutar migraciones + seeders
+# 3A. Opción MySQL / MariaDB (configura DB_DATABASE, DB_USERNAME y DB_PASSWORD en .env)
 php artisan migrate:fresh --seed
+
+# 3B. Opción SQLite rápida (cambia DB_CONNECTION=sqlite en .env y comenta DB_DATABASE)
+# touch database/database.sqlite && php artisan migrate:fresh --seed
 
 # 4. Iniciar servidor de desarrollo
 php artisan serve
@@ -51,40 +93,48 @@ php artisan serve
 
 Acceder en el navegador a: `http://127.0.0.1:8000`
 
-Para actualizar una instalación existente, ejecuta `php artisan migrate` y luego `php artisan db:seed --class=PersonalCareSeeder` para cargar la ampliación del catálogo de demostración. El semillero agrega los productos que faltan y conserva las ventas y existencias registradas.
+*(En entornos Windows con XAMPP también puedes usar `iniciar_farmanet.bat` y `detener_farmanet.bat`).*
 
-## Catálogo y comprobantes
-
-- En **Punto de Venta → Belleza y cuidado** puedes filtrar shampoo, acondicionador, cuidado infantil, higiene, cuidado facial y corporal, maquillaje y protección solar. El surtido se basa en las categorías de Cruz Verde y Salcobrand. Los códigos EAN, precios y existencias del surtido agregado son de demostración.
-- El catálogo muestra fotos de envases publicadas por farmacias y fabricantes. Si falta una coincidencia verificable, la ficha muestra **Sin foto**. Cuando se muestra un envase de otro laboratorio o mercado, la ficha lo identifica como **Envase referencial**. El origen de cada imagen está en el [registro de fuentes](public/catalogo/fuentes.json).
-- Al cobrar, puedes elegir **Boleta interna** o **Factura interna**. La factura requiere los datos del receptor. Los comprobantes se mantienen en el historial y tienen un folio `FNP-` que puedes escribir o escanear con un lector USB compatible con Code 39.
-- En **Boletas y facturas** puedes buscar por folio, tipo o fechas, descargar el resultado en Excel y abrir un comprobante. Para imprimir, elige 58 u 80 mm y selecciona la impresora con ese tamaño de papel en el diálogo del navegador. Desde el mismo diálogo puedes guardar como PDF.
-- Los comprobantes son internos y carecen de validez tributaria. La emisión oficial requiere una integración habilitada por el SII.
-
-## Promoción 2x1 en belleza
-
-El punto de venta muestra los días programados y destaca el 2x1 cuando está activo. Inicialmente aplica los sábados y domingos, según la hora de Chile. El administrador puede cambiar los días o pausar la oferta en **Punto de Venta → Configurar 2x1**. Por cada par del mismo producto de belleza se cobra una unidad y ambas se descuentan del inventario.
-
-## Envío de comprobantes por correo
-
-Abre **Ver e imprimir comprobante** y usa **Enviar por correo** para escribir la dirección del cliente. El comprobante se adjunta como PDF con un mensaje de FarmaNet Pro. El envío y la descarga siguen los permisos del historial.
-
-Configura `MAIL_INVOICE_RECIPIENT` en el `.env` del servidor para recibir una copia de cada boleta y factura interna nueva. El envío automático se realiza después de guardar el cobro. Si queda pendiente, abre el comprobante y pulsa **Reintentar envío al administrador**.
-
-Para habilitarlo, configura `MAIL_MAILER=smtp` y los valores `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` y `MAIL_FROM_ADDRESS` en el `.env` del servidor. Usa un remitente autorizado en tu proveedor. El puerto 587 usa STARTTLS y el 465 usa TLS implícito. Si la configuración está en caché, ejecuta `php artisan config:clear`. Para un remitente Gmail, usa `MAIL_HOST=smtp.gmail.com`, `MAIL_PORT=587` y la contraseña de aplicación de la cuenta remitente en `MAIL_PASSWORD`. El destinatario puede usar Gmail u otro proveedor. Con el transporte `log`, el formulario avisa que falta un remitente para el envío directo.
-
-En **Usuarios → Editar**, el administrador puede guardar el correo real de cada empleado. Los buzones y los alias se crean en el proveedor de correo de la organización.
-
-## HTTPS en un servidor
-
-Configura TLS en el servidor web o en un proxy inverso y fija `APP_URL` a la URL pública con esquema `https://`. FarmaNet redirige las solicitudes de lectura recibidas por HTTP, rechaza los envíos por HTTP y activa HSTS y cookies seguras. Si TLS termina en un proxy, este debe preservar el `Host` público, establecer `X-Forwarded-Proto` y aparecer en `TRUSTED_PROXIES` con su IP o CIDR. El servidor de desarrollo ligado a `127.0.0.1` sigue funcionando con su configuración HTTP local.
+Para actualizar una instalación existente sin perder ventas ni existencias, ejecuta `php artisan migrate` y luego `php artisan db:seed --class=PersonalCareSeeder`.
 
 ---
 
-## Ejecución del Plan de Pruebas (QA — PHPUnit)
+## Funcionalidad Operativa Destacada
 
-El proyecto incluye los casos de prueba automatizados documentados en el Capítulo 8 (`CP-01` a `CP-05`):
+### Catálogo y Comprobantes Internos
+- En **Punto de Venta → Belleza y cuidado** puedes filtrar shampoo, acondicionador, cuidado infantil, higiene, cuidado facial y corporal, maquillaje y protección solar. El origen referencial de cada imagen está documentado en `public/catalogo/fuentes.json`.
+- Al cobrar, puedes emitir **Boleta interna** o **Factura interna** (con datos del receptor cifrados en reposo). Cada comprobante posee un folio `FNP-` compatible con lectores láser Code 39 e impresión térmica en **58 mm** u **80 mm**, además de descarga directa en **PDF**.
+- Los comprobantes son internos de demostración y carecen de validez tributaria ante el SII.
+
+### Promoción 2x1 en Belleza
+- Aplica inicialmente sábados y domingos según zona horaria `America/Santiago`. El administrador puede reprogramar días o pausar la promoción en **Punto de Venta → Configurar 2x1** (toda modificación queda auditada con `SHA-256`). Por cada par del mismo artículo de cuidado personal se cobra una unidad y se descuentan ambas del stock FEFO.
+
+### Envío de Comprobantes por Correo y Copia Administrativa
+- Configura `MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` y `MAIL_FROM_ADDRESS` en `.env` para habilitar el despacho de PDFs al cliente.
+- Define `MAIL_INVOICE_RECIPIENT` en `.env` para enviar automáticamente una copia administrativa tras cada venta confirmada, con soporte de reintento idempotente.
+
+### Despliegue Seguro bajo HTTPS
+- Configura TLS en tu servidor web o proxy inverso y define `APP_URL=https://tu-dominio.cl`. `SecureHttp` fuerza redirección `308` en lecturas HTTP, rechaza escrituras en texto plano, activa `HSTS` y cookies seguras. Si TLS termina en un balanceador, registra su IP/CIDR en `TRUSTED_PROXIES`.
+
+---
+
+## Aseguramiento de Calidad, Estilo de Código y Auditoría CLI
+
+El proyecto dispone de scripts estandarizados en `composer.json` integrados con **GitHub Actions** (`.github/workflows/ci.yml`):
 
 ```bash
-php artisan test
+# Ejecutar verificación completa (estilo PSR-12 + suite de pruebas PHPUnit)
+composer check
+
+# Ejecutar únicamente el plan de pruebas automatizadas (Unit + Feature)
+composer test
+
+# Verificar formato de código con Laravel Pint (modo estricto sin cambios)
+composer lint
+
+# Formatear automáticamente el código según el estándar oficial de Laravel
+composer format
+
+# Verificar desde consola la integridad criptográfica SHA-256 de la bitácora de logs
+composer verify-audit
 ```
