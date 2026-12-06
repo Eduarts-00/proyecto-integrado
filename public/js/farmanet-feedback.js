@@ -7,7 +7,7 @@
     const introKey = 'farmanet:intro-shown';
     const introVersion = '3';
     const introDuration = 1100;
-    const confirmation = ['login', 'sale'].includes(audio.dataset.event) ? audio.dataset.event : null;
+    const confirmation = audio && ['login', 'sale'].includes(audio.dataset.event) ? audio.dataset.event : null;
 
     let muted = false;
     try {
@@ -18,7 +18,7 @@
 
     function setMuted(value) {
         muted = value;
-        if (muted) audio.pause();
+        if (muted && audio) audio.pause();
 
         for (const toggle of toggles) {
             toggle.setAttribute('aria-pressed', String(!muted));

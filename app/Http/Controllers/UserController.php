@@ -281,6 +281,11 @@ class UserController extends Controller
         /** @var User $user */
         $user = $request->user();
 
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+            'nombre_completo' => (string) preg_replace('/\s+/u', ' ', trim((string) $request->input('nombre_completo', ''))),
+        ]);
+
         $data = $request->validate([
             'nombre_completo' => ['required', 'string', 'min:3', 'max:80', 'regex:/^[\pL\s\.\-]+$/u'],
             'email' => [
@@ -376,6 +381,11 @@ class UserController extends Controller
     {
         session()->flash('open_modal', 'modal-nuevo-usuario');
 
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+            'nombre_completo' => (string) preg_replace('/\s+/u', ' ', trim((string) $request->input('nombre_completo', ''))),
+        ]);
+
         $data = $request->validate([
             'rut' => ['required', 'string', 'min:8', 'max:12'],
             'nombre_completo' => ['required', 'string', 'min:3', 'max:80', 'regex:/^[\pL\s\.\-]+$/u'],
@@ -436,8 +446,8 @@ class UserController extends Controller
             'clave_inicial_temporal' => true,
         ], $request->user());
 
-        $credencialesInfo = "Clave temporal: " . User::DEFAULT_TEMP_PASSWORD . " | PIN turno: " . User::DEFAULT_TEMP_PIN
-            . ($esQuimico ? " | PIN Q.F. inicial: " . User::DEFAULT_TEMP_PIN : "");
+        $credencialesInfo = 'Clave temporal: '.User::DEFAULT_TEMP_PASSWORD.' | PIN turno: '.User::DEFAULT_TEMP_PIN
+            .($esQuimico ? ' | PIN Q.F. inicial: '.User::DEFAULT_TEMP_PIN : '');
 
         return redirect()->route('usuarios.index')
             ->with('success', "Usuario '{$nuevo->nombre_completo}' creado con éxito ({$credencialesInfo}). Al ingresar por primera vez deberá actualizar su contraseña.");
@@ -448,6 +458,11 @@ class UserController extends Controller
         $usuario = User::findOrFail($idUsuario);
         session()->flash('open_modal', 'modal-editar-usuario');
         session()->flash('edit_user_id', $usuario->id_usuario);
+
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+            'nombre_completo' => (string) preg_replace('/\s+/u', ' ', trim((string) $request->input('nombre_completo', ''))),
+        ]);
 
         $data = $request->validate([
             'rut' => ['required', 'string', 'min:8', 'max:12'],
@@ -774,7 +789,7 @@ class UserController extends Controller
 
         $eventoCode = (string) ($doc['evento'] ?? 'EVENTO');
         $categoriaLabel = $this->auditLogService->getCategoryLabel($eventoCode);
-        $eventoNombre = $this->auditLogService->getEventTitle($eventoCode) . ' [' . str_replace('_', ' ', $eventoCode) . ']';
+        $eventoNombre = $this->auditLogService->getEventTitle($eventoCode).' ['.str_replace('_', ' ', $eventoCode).']';
         $funcionario = (string) ($doc['usuario_qf']['nombre'] ?? 'Sistema');
         $rut = (string) ($doc['usuario_qf']['rut'] ?? 'N/A');
         $detalles = $this->auditLogService->formatEventDetails($doc);
@@ -842,7 +857,7 @@ class UserController extends Controller
         $integridadStr = $this->auditLogService->verifyChainIntegrity()
             ? 'Cadena SHA-256 ÍNTEGRA (Verificada)'
             : 'Revisar integridad de cadena';
-        $subtitleStr = 'Establecimiento Farmacéutico FarmaNet Pro • ' . $integridadStr . ' • Emitido el ' . now()->format('d/m/Y H:i:s');
+        $subtitleStr = 'Establecimiento Farmacéutico FarmaNet Pro • '.$integridadStr.' • Emitido el '.now()->format('d/m/Y H:i:s');
 
         $sheetGeneral = [
             'title' => '1. Bitácora General Logs',
@@ -854,11 +869,11 @@ class UserController extends Controller
             'summary_rows' => [
                 [
                     'TOTAL REGISTROS',
-                    count($generalRows) . ' evento(s)',
-                    'Filtro: ' . strtoupper($filters['categoria']),
+                    count($generalRows).' evento(s)',
+                    'Filtro: '.strtoupper($filters['categoria']),
                     '',
-                    'Inicios Sesión: ' . count($sesionesRows),
-                    'Modificaciones: ' . count($modificacionesRows),
+                    'Inicios Sesión: '.count($sesionesRows),
+                    'Modificaciones: '.count($modificacionesRows),
                     $integridadStr,
                     '',
                     '',
@@ -877,7 +892,7 @@ class UserController extends Controller
             'summary_rows' => [
                 [
                     'TOTAL SESIONES',
-                    count($sesionesRows) . ' evento(s) de acceso',
+                    count($sesionesRows).' evento(s) de acceso',
                     '',
                     '',
                     '',
@@ -900,7 +915,7 @@ class UserController extends Controller
             'summary_rows' => [
                 [
                     'TOTAL MODIFICACIONES',
-                    count($modificacionesRows) . ' modificación(es)',
+                    count($modificacionesRows).' modificación(es)',
                     '',
                     '',
                     '',
@@ -920,7 +935,7 @@ class UserController extends Controller
         };
 
         $tempFile = $this->excelExportService->generateXlsx($sheets);
-        $filename = 'FarmaNetPro_Auditoria_Logs_' . now()->format('Ymd_His') . '.xlsx';
+        $filename = 'FarmaNetPro_Auditoria_Logs_'.now()->format('Ymd_His').'.xlsx';
 
         return response()->download($tempFile, $filename, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -934,7 +949,7 @@ class UserController extends Controller
     {
         $filters = $this->extractAuditFilters($request);
         $logs = $this->auditLogService->getFilteredLogs($filters);
-        $filename = 'FarmaNetPro_Auditoria_Logs_' . now()->format('Ymd_His') . '.csv';
+        $filename = 'FarmaNetPro_Auditoria_Logs_'.now()->format('Ymd_His').'.csv';
 
         return response()->streamDownload(function () use ($logs) {
             $out = fopen('php://output', 'w');
@@ -955,13 +970,36 @@ class UserController extends Controller
             ], ';');
 
             foreach ($logs as $doc) {
-                fputcsv($out, $this->buildLogExportRow($doc), ';');
+                $safeRow = array_map(fn (string $cell) => $this->sanitizeCsvCell($cell), $this->buildLogExportRow($doc));
+                fputcsv($out, $safeRow, ';');
             }
 
             fclose($out);
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+    /**
+     * Previene inyección de fórmulas en hojas de cálculo (OWASP CSV Formula Injection)
+     * neutralizando celdas que inicien con operadores ejecutables (=, +, -, @, Tab, CR).
+     */
+    private function sanitizeCsvCell(string $value): string
+    {
+        if ($value === '' || $value === '-') {
+            return $value;
+        }
+
+        $firstChar = $value[0];
+        if (in_array($firstChar, ['=', '+', '@', "\t", "\r"], true)) {
+            return "'".$value;
+        }
+
+        if ($firstChar === '-' && ! is_numeric($value)) {
+            return "'".$value;
+        }
+
+        return $value;
     }
 
     /**
@@ -998,7 +1036,7 @@ class UserController extends Controller
     {
         $filters = $this->extractAuditFilters($request);
         $logs = $this->auditLogService->getFilteredLogs($filters);
-        $filename = 'FarmaNetPro_Auditoria_Logs_' . now()->format('Ymd_His') . '.json';
+        $filename = 'FarmaNetPro_Auditoria_Logs_'.now()->format('Ymd_His').'.json';
 
         $payload = [
             'sistema' => 'FarmaNet Pro — Auditoría Forense y Bitácora de Actividad',

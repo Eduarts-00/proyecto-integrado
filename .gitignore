@@ -8,7 +8,9 @@
 .env
 .env.backup
 .env.production
+.env.testing
 .phpunit.result.cache
+composer.phar
 Homestead.json
 Homestead.yaml
 auth.json

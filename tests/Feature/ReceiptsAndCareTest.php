@@ -6,12 +6,17 @@ use App\Mail\ReceiptMail;
 use App\Models\Batch;
 use App\Models\HealthAgreement;
 use App\Models\Medication;
+use App\Models\Role;
 use App\Models\Sale;
 use App\Models\User;
+use App\Services\AuditLogService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -80,8 +85,7 @@ class ReceiptsAndCareTest extends TestCase
         $this->assertSame(0.0, $sale->descuento_total);
         $this->assertSame($shampoo->nombre_comercial, $sale->detalles()->sole()->nombre_producto);
         Mail::assertSentCount(1);
-        Mail::assertSent(ReceiptMail::class, fn (ReceiptMail $message) =>
-            $message->hasTo($administrator)
+        Mail::assertSent(ReceiptMail::class, fn (ReceiptMail $message) => $message->hasTo($administrator)
             && str_contains($message->render(), 'Estimada administración')
             && $message->attachments()[0]->as === $sale->folio_documento.'.pdf'
             && $message->attachments()[0]->mime === 'application/pdf'
@@ -90,8 +94,8 @@ class ReceiptsAndCareTest extends TestCase
 
         $this->get($sale->urlComprobante(58))
             ->assertOk()
-            ->assertSee('Factura interna ' . $sale->folio_documento)
-            ->assertSee('Código de barras ' . $sale->folio_documento)
+            ->assertSee('Factura interna '.$sale->folio_documento)
+            ->assertSee('Código de barras '.$sale->folio_documento)
             ->assertSee('Comercio de prueba')
             ->assertSee('Correo del cliente')
             ->assertSee('Factura enviada al correo del administrador.')
@@ -101,7 +105,7 @@ class ReceiptsAndCareTest extends TestCase
         $this->get(route('comprobantes.index', $filters))->assertOk()->assertSee($sale->folio_documento);
         $export = $this->get(route('comprobantes.export', $filters))->assertOk();
         $file = $export->baseResponse->getFile()->getPathname();
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $this->assertTrue($zip->open($file));
         try {
             $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
@@ -139,8 +143,7 @@ class ReceiptsAndCareTest extends TestCase
             ->assertDontSee('Reintentar envío al administrador');
 
         Mail::assertSentCount(1);
-        Mail::assertSent(ReceiptMail::class, fn (ReceiptMail $message) =>
-            $message->hasTo($administrator)
+        Mail::assertSent(ReceiptMail::class, fn (ReceiptMail $message) => $message->hasTo($administrator)
             && $message->envelope()->subject === "Copia de boleta interna {$sale->folio_documento} · FarmaNet Pro"
             && str_contains($message->render(), "Adjuntamos la boleta interna {$sale->folio_documento}")
             && $message->attachments()[0]->as === $sale->folio_documento.'.pdf'
@@ -284,8 +287,7 @@ class ReceiptsAndCareTest extends TestCase
         $this->post($sendUrl, ['email' => $recipient])->assertRedirect($sale->urlComprobante(58))
             ->assertSessionHas('receipt_email_success');
 
-        Mail::assertSent(ReceiptMail::class, fn (ReceiptMail $message) =>
-            $message->hasTo($recipient)
+        Mail::assertSent(ReceiptMail::class, fn (ReceiptMail $message) => $message->hasTo($recipient)
             && str_contains($message->render(), $sale->folio_documento)
             && str_contains($message->render(), 'Gracias por su preferencia.')
             && $message->attachments()[0]->as === $sale->folio_documento.'.pdf'
@@ -340,7 +342,7 @@ class ReceiptsAndCareTest extends TestCase
         ]);
 
         try {
-            $fakeWebp = \Illuminate\Http\UploadedFile::fake()->create('foto-nueva.webp', 12, 'image/webp');
+            $fakeWebp = UploadedFile::fake()->create('foto-nueva.webp', 12, 'image/webp');
 
             // 1. Vendedor no puede cambiar fotografías (403 Forbidden)
             $this->actingAs($vendedor)
@@ -409,7 +411,7 @@ class ReceiptsAndCareTest extends TestCase
             ])
             ->assertRedirect(route('usuarios.index'))
             ->assertSessionHas('error');
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('4421', $qf->fresh()->pin_qf));
+        $this->assertTrue(Hash::check('4421', $qf->fresh()->pin_qf));
 
         // 3. El Químico Farmacéutico sí puede actualizar su propio PIN sanitario desde Mi Perfil validando su contraseña
         $this->actingAs($qf)
@@ -421,7 +423,7 @@ class ReceiptsAndCareTest extends TestCase
             ])
             ->assertRedirect(route('perfil.index'))
             ->assertSessionHas('success');
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('5566', $qf->fresh()->pin_qf));
+        $this->assertTrue(Hash::check('5566', $qf->fresh()->pin_qf));
 
         // 4. Administrador bloqueado al intentar quitarse su propio rol de Administrador
         $rolAdminOriginal = $admin->id_rol;
@@ -446,7 +448,7 @@ class ReceiptsAndCareTest extends TestCase
         $this->seed();
 
         $admin = User::where('rut', '10.111.222-3')->firstOrFail();
-        $rolQf = \App\Models\Role::where('codigo_rol', 'quimico_farmaceutico')->firstOrFail();
+        $rolQf = Role::where('codigo_rol', 'quimico_farmaceutico')->firstOrFail();
 
         // 1. Administrador crea un nuevo Químico Farmacéutico sin especificar claves manualmente
         $this->actingAs($admin)
@@ -461,9 +463,9 @@ class ReceiptsAndCareTest extends TestCase
             ->assertSessionHas('success');
 
         $nuevoQf = User::where('email', 'camila.fuentes@farmanet.cl')->firstOrFail();
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('farmacia123', $nuevoQf->password_hash));
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('1234', $nuevoQf->pin_qf));
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('1234', $nuevoQf->pin_acceso));
+        $this->assertTrue(Hash::check('farmacia123', $nuevoQf->password_hash));
+        $this->assertTrue(Hash::check('1234', $nuevoQf->pin_qf));
+        $this->assertTrue(Hash::check('1234', $nuevoQf->pin_acceso));
         $this->assertTrue($nuevoQf->requiere_cambio_clave);
         $this->assertTrue($nuevoQf->tiene_pin_qf_temporal);
 
@@ -499,8 +501,8 @@ class ReceiptsAndCareTest extends TestCase
         $nuevoQf->refresh();
         $this->assertFalse($nuevoQf->requiere_cambio_clave);
         $this->assertFalse($nuevoQf->tiene_pin_qf_temporal);
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('FarmaSegura2026', $nuevoQf->password_hash));
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('5678', $nuevoQf->pin_qf));
+        $this->assertTrue(Hash::check('FarmaSegura2026', $nuevoQf->password_hash));
+        $this->assertTrue(Hash::check('5678', $nuevoQf->pin_qf));
 
         // 5. Administrador agrega y quita medicamentos de un convenio y visualiza el botón "ver más"
         $fonasaA = HealthAgreement::where('nombre_convenio', 'Fonasa A')->firstOrFail();
@@ -541,13 +543,13 @@ class ReceiptsAndCareTest extends TestCase
 
         // 1. Usuario 1 cambia la URL a /perfil/{id_usuario_2} -> Bloqueado por Anti-IDOR
         $this->actingAs($usuario1)
-            ->get('/perfil/' . $usuario2->id_usuario)
+            ->get('/perfil/'.$usuario2->id_usuario)
             ->assertRedirect(route('perfil.index'))
             ->assertSessionHas('error');
 
         // 2. Usuario 1 intenta inyectar ?id_usuario={id_usuario_2} en la URL -> Bloqueado por Anti-IDOR
         $this->actingAs($usuario1)
-            ->get('/perfil?id_usuario=' . $usuario2->id_usuario)
+            ->get('/perfil?id_usuario='.$usuario2->id_usuario)
             ->assertRedirect(route('perfil.index'))
             ->assertSessionHas('error');
 
@@ -559,8 +561,83 @@ class ReceiptsAndCareTest extends TestCase
             ->assertDontSee('carlos.vega@farmanet.cl');
 
         // 4. El intento quedó sellado en la Bitácora de Auditoría bajo la categoría de Seguridad
-        $logsSeguridad = app(\App\Services\AuditLogService::class)->getFilteredLogs(['categoria' => 'seguridad']);
+        $logsSeguridad = app(AuditLogService::class)->getFilteredLogs(['categoria' => 'seguridad']);
         $eventos = array_column($logsSeguridad, 'evento');
         $this->assertContains('BLOQUEO_IDOR_PERFIL_AJENO', $eventos);
+    }
+
+    /**
+     * Verifica la preparación Cloud-Native para AWS y la experiencia sin recarga en POS:
+     * 1. Las acciones asíncronas del POS (X-Farmanet-Async) preservan los filtros activos del catálogo.
+     * 2. El endpoint '/up' responde 200 OK sobre HTTP interno para el Health Check de AWS ALB aunque APP_URL sea https://.
+     * 3. El almacenamiento del catálogo soporta discos en la nube (CATALOG_DISK=s3) e inyecta su origen en CSP img-src.
+     */
+    public function test_pos_async_filter_preservation_and_aws_alb_s3_readiness(): void
+    {
+        $this->seed();
+
+        $seller = User::where('email', 'ana.torres@farmanet.cl')->firstOrFail();
+        $admin = User::where('rut', '10.111.222-3')->firstOrFail();
+        $shampoo = Medication::where('codigo_barras', '2000000000015')->firstOrFail();
+
+        // 1. Petición asíncrona en POS conserva filtros activos (?tipo=cuidado&categoria=Shampoo) sin perder contexto
+        $currentFilteredUrl = route('pos.index', ['tipo' => 'cuidado', 'categoria' => 'Shampoo']);
+        $this->actingAs($seller)
+            ->withHeaders([
+                'X-Farmanet-Async' => '1',
+                'X-Current-Url' => $currentFilteredUrl,
+            ])
+            ->post(route('pos.add'), [
+                'id_medicamento' => $shampoo->id_medicamento,
+                'cantidad' => 2,
+            ])
+            ->assertRedirect($currentFilteredUrl);
+
+        $this->actingAs($seller)
+            ->get($currentFilteredUrl)
+            ->assertOk()
+            ->assertSee('js/farmanet-ux.js', false)
+            ->assertSee('id="pos-cart-column"', false);
+
+        // 2. AWS ALB Health Check (/up) responde 200 OK sobre HTTP interno aunque APP_URL exija HTTPS
+        config(['app.url' => 'https://farmanet.aws.example', 'trustedproxy.proxies' => '*']);
+        $this->get('http://10.0.1.25/up')->assertOk();
+        $this->get('http://10.0.1.25/login')->assertStatus(308);
+
+        // 3. Almacenamiento en disco cloud (S3 simulado) y cabecera CSP compatible con S3
+        Storage::fake('s3');
+        config([
+            'filesystems.catalog_disk' => 's3',
+            'filesystems.disks.s3.bucket' => 'farmanet-catalogo-prod',
+            'filesystems.disks.s3.region' => 'sa-east-1',
+        ]);
+
+        $cloudMed = Medication::create([
+            'codigo_barras' => '9999000099992',
+            'nombre_comercial' => 'Producto Cloud S3 Test',
+            'principio_activo' => 'Activo Cloud',
+            'laboratorio' => 'Saval',
+            'categoria' => 'General',
+            'precio_unitario' => 4200,
+            'requiere_receta' => false,
+            'tipo_controlado' => false,
+            'activo' => true,
+        ]);
+
+        $fakeImg = UploadedFile::fake()->create('producto-s3.webp', 16, 'image/webp');
+        $this->actingAs($admin)
+            ->post('https://farmanet.aws.example/inventario/medicamentos/'.$cloudMed->id_medicamento.'/imagen', [
+                'imagen_producto' => $fakeImg,
+            ])
+            ->assertSessionHas('success');
+
+        Storage::disk('s3')->assertExists('catalogo/fotos/9999000099992.webp');
+        $this->assertNotNull($cloudMed->fresh()->imagen_catalogo);
+
+        $cspHeader = (string) $this->actingAs($seller)->get('https://farmanet.aws.example/pos')->headers->get('Content-Security-Policy');
+        $this->assertStringContainsString('https://farmanet-catalogo-prod.s3.sa-east-1.amazonaws.com', $cspHeader);
+
+        $cloudMed->removeCatalogImage();
+        Storage::disk('s3')->assertMissing('catalogo/fotos/9999000099992.webp');
     }
 }

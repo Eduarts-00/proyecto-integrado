@@ -32,7 +32,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->append(SecureHttp::class);
         $middleware->trustProxies(
-            headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO,
+            headers: Request::HEADER_X_FORWARDED_FOR
+                | Request::HEADER_X_FORWARDED_PORT
+                | Request::HEADER_X_FORWARDED_PROTO
+                | Request::HEADER_X_FORWARDED_AWS_ELB,
         );
         $middleware->web(append: [
             SanitizeAndSecureMiddleware::class,
@@ -45,7 +48,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions) {
         $exceptions->dontFlash(['pin_qf', 'pin_acceso', 'pins_acceso', 'autorizacion_isp']);
         // Blindaje de Base de Datos: Jamás exponer consultas SQL, SQLSTATE ni estructura de tablas al Frontend
-        $exceptions->render(function (QueryException|\PDOException $e, Request $request) {
+        $exceptions->render(function (QueryException|PDOException $e, Request $request) {
             Log::error('Excepción de base de datos interceptada por capa de seguridad', [
                 'code' => $e->getCode(),
                 'url' => $request->fullUrl(),
@@ -58,7 +61,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     'metodo' => $request->method(),
                     'codigo_sql' => (string) $e->getCode(),
                 ], $request->user());
-            } catch (\Throwable) {
+            } catch (Throwable) {
                 // Continuar de forma segura si la bitácora no está disponible
             }
 

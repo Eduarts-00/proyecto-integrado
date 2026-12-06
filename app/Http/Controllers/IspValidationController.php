@@ -133,10 +133,19 @@ class IspValidationController extends Controller
                     throw new RuntimeException('Esta solicitud ya fue procesada anteriormente.', 409);
                 }
 
+                $folioNormalizado = strtoupper(trim($data['folio_receta']));
+                if (IspLog::where('id_registro', '!=', $registro->id_registro)
+                    ->whereRaw('UPPER(folio_receta) = ?', [$folioNormalizado])
+                    ->whereIn('estado', ['PENDIENTE', 'AUTORIZADO'])
+                    ->lockForUpdate()
+                    ->exists()) {
+                    throw new RuntimeException("El folio de receta {$folioNormalizado} ya está registrado en otra operación del Libro Control ISP.", 422);
+                }
+
                 $registro->update([
                     'rut_paciente' => RutValidator::format($data['rut_paciente']),
                     'rut_medico' => RutValidator::format($data['rut_medico']),
-                    'folio_receta' => strtoupper(trim($data['folio_receta'])),
+                    'folio_receta' => $folioNormalizado,
                     'id_qf_autorizador' => $user->id_usuario,
                     'estado' => 'AUTORIZADO',
                     'fecha_autorizacion' => now(),

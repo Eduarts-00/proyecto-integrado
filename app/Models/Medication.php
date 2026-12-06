@@ -6,6 +6,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 /**
  * ============================================================================
@@ -30,6 +33,7 @@ class Medication extends Model
      * BLOQUE 1: Configuración de Tabla, Campos y Conversión de Tipos de Datos
      * ------------------------------------------------------------------------ */
     protected $table = 'medicamentos';
+
     protected $primaryKey = 'id_medicamento';
 
     protected $fillable = [
@@ -96,13 +100,27 @@ class Medication extends Model
             return null;
         }
 
+        $catalogDisk = (string) config('filesystems.catalog_disk', 'catalog_local');
+
+        // 1. Si se configuró almacenamiento en la nube (ej. Amazon S3 en AWS), consultar primero allí
+        if ($catalogDisk !== 'catalog_local') {
+            $storage = Storage::disk($catalogDisk);
+            foreach (self::PHOTO_SUFFIXES as $suffix) {
+                $remotePath = 'catalogo/fotos/'.$barcode.$suffix;
+                if ($storage->exists($remotePath)) {
+                    return $storage->url($remotePath);
+                }
+            }
+        }
+
+        // 2. Respaldo / modo local sobre las fotografías incluidas en public/catalogo/fotos
         foreach (self::PHOTO_SUFFIXES as $suffix) {
-            $path = 'catalogo/fotos/' . $barcode . $suffix;
+            $path = 'catalogo/fotos/'.$barcode.$suffix;
             $fullPath = public_path($path);
             if (is_file($fullPath)) {
                 $mtime = @filemtime($fullPath) ?: time();
 
-                return asset($path) . '?v=' . $mtime;
+                return asset($path).'?v='.$mtime;
             }
         }
 
@@ -110,18 +128,13 @@ class Medication extends Model
     }
 
     /**
-     * Guarda o reemplaza la fotografía del producto en public/catalogo/fotos/{codigo_barras}.{ext}.
+     * Guarda o reemplaza la fotografía del producto en el disco configurado (local o Amazon S3).
      */
-    public function saveCatalogImage(\Illuminate\Http\UploadedFile $file): string
+    public function saveCatalogImage(UploadedFile $file): string
     {
         $barcode = (string) $this->codigo_barras;
         if (! preg_match('/\A[0-9A-Za-z-]+\z/', $barcode)) {
-            throw new \RuntimeException('Código de barras inválido para almacenar la imagen.');
-        }
-
-        $dir = public_path('catalogo/fotos');
-        if (! is_dir($dir)) {
-            mkdir($dir, 0755, true);
+            throw new RuntimeException('Código de barras inválido para almacenar la imagen.');
         }
 
         $this->removeCatalogImage();
@@ -131,10 +144,23 @@ class Medication extends Model
             $ext = 'jpg';
         }
 
-        $filename = $barcode . '.' . $ext;
+        $filename = $barcode.'.'.$ext;
+        $catalogDisk = (string) config('filesystems.catalog_disk', 'catalog_local');
+
+        if ($catalogDisk !== 'catalog_local') {
+            Storage::disk($catalogDisk)->putFileAs('catalogo/fotos', $file, $filename, ['visibility' => 'public']);
+
+            return 'catalogo/fotos/'.$filename;
+        }
+
+        $dir = public_path('catalogo/fotos');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
         $file->move($dir, $filename);
 
-        return 'catalogo/fotos/' . $filename;
+        return 'catalogo/fotos/'.$filename;
     }
 
     /**
@@ -147,8 +173,19 @@ class Medication extends Model
             return;
         }
 
+        $catalogDisk = (string) config('filesystems.catalog_disk', 'catalog_local');
+        if ($catalogDisk !== 'catalog_local') {
+            $storage = Storage::disk($catalogDisk);
+            foreach (self::PHOTO_SUFFIXES as $suffix) {
+                $remotePath = 'catalogo/fotos/'.$barcode.$suffix;
+                if ($storage->exists($remotePath)) {
+                    $storage->delete($remotePath);
+                }
+            }
+        }
+
         foreach (self::PHOTO_SUFFIXES as $suffix) {
-            $fullPath = public_path('catalogo/fotos/' . $barcode . $suffix);
+            $fullPath = public_path('catalogo/fotos/'.$barcode.$suffix);
             if (is_file($fullPath)) {
                 @unlink($fullPath);
             }
@@ -164,9 +201,10 @@ class Medication extends Model
     {
         if ($this->relationLoaded('lotes')) {
             return (int) $this->lotes
-                ->where('activo', true)
-                ->where('ubicacion', 'VITRINA')
-                ->where('cantidad', '>', 0)
+                ->filter(fn (Batch $lote) => $lote->activo
+                    && $lote->ubicacion === 'VITRINA'
+                    && $lote->cantidad > 0
+                    && $lote->dias_restantes > 0)
                 ->sum('cantidad');
         }
 
@@ -174,6 +212,7 @@ class Medication extends Model
             ->where('activo', true)
             ->where('ubicacion', 'VITRINA')
             ->where('cantidad', '>', 0)
+            ->whereDate('fecha_vencimiento', '>', now()->toDateString())
             ->sum('cantidad');
     }
 
@@ -181,9 +220,10 @@ class Medication extends Model
     {
         if ($this->relationLoaded('lotes')) {
             return (int) $this->lotes
-                ->where('activo', true)
-                ->where('ubicacion', 'BODEGA')
-                ->where('cantidad', '>', 0)
+                ->filter(fn (Batch $lote) => $lote->activo
+                    && $lote->ubicacion === 'BODEGA'
+                    && $lote->cantidad > 0
+                    && $lote->dias_restantes > 0)
                 ->sum('cantidad');
         }
 
@@ -191,6 +231,7 @@ class Medication extends Model
             ->where('activo', true)
             ->where('ubicacion', 'BODEGA')
             ->where('cantidad', '>', 0)
+            ->whereDate('fecha_vencimiento', '>', now()->toDateString())
             ->sum('cantidad');
     }
 

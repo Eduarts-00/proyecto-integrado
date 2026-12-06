@@ -10,7 +10,7 @@ class ReceiptPdf
 {
     public function render(Sale $sale): string
     {
-        $options = new Options();
+        $options = new Options;
         $options->setDefaultFont('DejaVu Sans');
         $options->setIsRemoteEnabled(false);
         $options->setIsPhpEnabled(false);

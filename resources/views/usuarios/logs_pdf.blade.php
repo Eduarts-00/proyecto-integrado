@@ -3,7 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <title>Acta Oficial de Auditoría y Logs del Sistema — FarmaNet Pro</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    @if (file_exists(public_path('build/manifest.json')) || file_exists(public_path('hot')))
+        @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @else
+        <script src="https://cdn.tailwindcss.com"></script>
+    @endif
     <style>
         @media print {
             .no-print { display: none !important; }

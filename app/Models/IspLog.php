@@ -20,6 +20,7 @@ class IspLog extends Model
 
     // BLOQUE 1: Configuración de tabla y atributos regulatorios ISP
     protected $table = 'libro_control_isp';
+
     protected $primaryKey = 'id_registro';
 
     protected $fillable = [

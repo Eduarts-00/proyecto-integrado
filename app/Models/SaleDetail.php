@@ -20,6 +20,7 @@ class SaleDetail extends Model
 
     // BLOQUE 1: Configuración de tabla y atributos de línea de venta
     protected $table = 'detalle_venta';
+
     protected $primaryKey = 'id_detalle';
 
     protected $fillable = [

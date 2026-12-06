@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -20,7 +21,15 @@ class AuditLogService
      * BLOQUE 1: Configuración del Archivo Documental JSON (Producción vs Pruebas)
      * ------------------------------------------------------------------------ */
     private const COLLECTION_PATH = 'mongodb_audit_logs.json';
+
     private const TESTING_COLLECTION_PATH = 'mongodb_audit_logs_testing.json';
+
+    private function getDiskName(): string
+    {
+        return app()->environment('testing')
+            ? 'local'
+            : (string) config('filesystems.audit_disk', 'local');
+    }
 
     private function getCollectionPath(): string
     {
@@ -44,48 +53,50 @@ class AuditLogService
         $ip = $ipOrigen ?? request()?->ip() ?? '192.168.10.15';
         $ua = $userAgent ?? request()?->userAgent() ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) FarmaNetPOS/2.4.1';
 
-        $existing = $this->readRawDocuments();
-        $previousHash = $this->getLastHash($existing);
+        return $this->withExclusiveLock(function () use ($qfUser, $datosDispensacion, $timestamp, $ip, $ua, $terminalId) {
+            $existing = $this->readRawDocuments();
+            $previousHash = $this->getLastHash($existing);
 
-        $dispensacionNormalizada = [
-            'folio_receta' => $datosDispensacion['folio_receta'] ?? '',
-            'rut_paciente' => $datosDispensacion['rut_paciente'] ?? '',
-            'rut_medico' => $datosDispensacion['rut_medico'] ?? '',
-            'medicamento' => $datosDispensacion['medicamento'] ?? '',
-            'lote_codigo' => $datosDispensacion['lote_codigo'] ?? '',
-        ];
+            $dispensacionNormalizada = [
+                'folio_receta' => $datosDispensacion['folio_receta'] ?? '',
+                'rut_paciente' => $datosDispensacion['rut_paciente'] ?? '',
+                'rut_medico' => $datosDispensacion['rut_medico'] ?? '',
+                'medicamento' => $datosDispensacion['medicamento'] ?? '',
+                'lote_codigo' => $datosDispensacion['lote_codigo'] ?? '',
+            ];
 
-        $hashBloque = $this->computeBlockHash([
-            'evento' => 'AUTORIZACION_RECETA_ISP',
-            'marca_tiempo' => $timestamp,
-            'rut_actor' => $qfUser->rut,
-            'datos_dispensacion' => $dispensacionNormalizada,
-            'ip_origen' => $ip,
-            'previous_hash' => $previousHash,
-        ]);
-
-        $document = [
-            '_id' => bin2hex(random_bytes(12)),
-            'evento' => 'AUTORIZACION_RECETA_ISP',
-            'marca_tiempo' => $timestamp,
-            'usuario_qf' => [
-                'id_usuario' => $qfUser->id_usuario,
-                'rut' => $qfUser->rut,
-                'nombre' => $qfUser->nombre_completo,
-            ],
-            'datos_dispensacion' => $dispensacionNormalizada,
-            'contexto_red' => [
+            $hashBloque = $this->computeBlockHash([
+                'evento' => 'AUTORIZACION_RECETA_ISP',
+                'marca_tiempo' => $timestamp,
+                'rut_actor' => $qfUser->rut,
+                'datos_dispensacion' => $dispensacionNormalizada,
                 'ip_origen' => $ip,
-                'user_agent' => $ua,
-                'terminal_id' => $terminalId,
-            ],
-            'previous_hash' => $previousHash,
-            'hash_bloque' => $hashBloque,
-        ];
+                'previous_hash' => $previousHash,
+            ]);
 
-        $this->appendDocument($document, $existing);
+            $document = [
+                '_id' => bin2hex(random_bytes(12)),
+                'evento' => 'AUTORIZACION_RECETA_ISP',
+                'marca_tiempo' => $timestamp,
+                'usuario_qf' => [
+                    'id_usuario' => $qfUser->id_usuario,
+                    'rut' => $qfUser->rut,
+                    'nombre' => $qfUser->nombre_completo,
+                ],
+                'datos_dispensacion' => $dispensacionNormalizada,
+                'contexto_red' => [
+                    'ip_origen' => $ip,
+                    'user_agent' => $ua,
+                    'terminal_id' => $terminalId,
+                ],
+                'previous_hash' => $previousHash,
+                'hash_bloque' => $hashBloque,
+            ];
 
-        return $document;
+            $this->appendDocument($document, $existing);
+
+            return $document;
+        });
     }
 
     /* ------------------------------------------------------------------------
@@ -98,40 +109,42 @@ class AuditLogService
         $ip = request()?->ip() ?? '192.168.10.15';
         $ua = request()?->userAgent() ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) FarmaNetPOS/2.4.1';
 
-        $existing = $this->readRawDocuments();
-        $previousHash = $this->getLastHash($existing);
+        return $this->withExclusiveLock(function () use ($evento, $detalles, $user, $timestamp, $ip, $ua) {
+            $existing = $this->readRawDocuments();
+            $previousHash = $this->getLastHash($existing);
 
-        $hashBloque = $this->computeBlockHash([
-            'evento' => $evento,
-            'marca_tiempo' => $timestamp,
-            'rut_actor' => $user?->rut ?? 'N/A',
-            'datos_dispensacion' => $detalles,
-            'ip_origen' => $ip,
-            'previous_hash' => $previousHash,
-        ]);
-
-        $document = [
-            '_id' => bin2hex(random_bytes(12)),
-            'evento' => $evento,
-            'marca_tiempo' => $timestamp,
-            'usuario_qf' => [
-                'id_usuario' => $user?->id_usuario ?? 0,
-                'rut' => $user?->rut ?? 'N/A',
-                'nombre' => $user?->nombre_completo ?? 'No autenticado',
-            ],
-            'datos_dispensacion' => $detalles,
-            'contexto_red' => [
+            $hashBloque = $this->computeBlockHash([
+                'evento' => $evento,
+                'marca_tiempo' => $timestamp,
+                'rut_actor' => $user?->rut ?? 'N/A',
+                'datos_dispensacion' => $detalles,
                 'ip_origen' => $ip,
-                'user_agent' => $ua,
-                'terminal_id' => 'POS-BOX-01',
-            ],
-            'previous_hash' => $previousHash,
-            'hash_bloque' => $hashBloque,
-        ];
+                'previous_hash' => $previousHash,
+            ]);
 
-        $this->appendDocument($document, $existing);
+            $document = [
+                '_id' => bin2hex(random_bytes(12)),
+                'evento' => $evento,
+                'marca_tiempo' => $timestamp,
+                'usuario_qf' => [
+                    'id_usuario' => $user?->id_usuario ?? 0,
+                    'rut' => $user?->rut ?? 'N/A',
+                    'nombre' => $user?->nombre_completo ?? 'No autenticado',
+                ],
+                'datos_dispensacion' => $detalles,
+                'contexto_red' => [
+                    'ip_origen' => $ip,
+                    'user_agent' => $ua,
+                    'terminal_id' => 'POS-BOX-01',
+                ],
+                'previous_hash' => $previousHash,
+                'hash_bloque' => $hashBloque,
+            ];
 
-        return $document;
+            $this->appendDocument($document, $existing);
+
+            return $document;
+        });
     }
 
     /* ------------------------------------------------------------------------
@@ -164,12 +177,13 @@ class AuditLogService
 
         foreach ($documents as $idx => $doc) {
             if (! is_array($doc)) {
-                $compromisedIds[] = 'unknown_' . $idx;
-                $firstFailureDetail ??= 'Formato de registro corrupto en la posición #' . ($idx + 1);
+                $compromisedIds[] = 'unknown_'.$idx;
+                $firstFailureDetail ??= 'Formato de registro corrupto en la posición #'.($idx + 1);
+
                 continue;
             }
 
-            $docId = (string) ($doc['_id'] ?? ('idx_' . $idx));
+            $docId = (string) ($doc['_id'] ?? ('idx_'.$idx));
             $chainBroken = ($doc['previous_hash'] ?? null) !== $expectedPrev;
 
             $recalculated = $this->computeBlockHash([
@@ -256,7 +270,7 @@ class AuditLogService
 
             if ($fechaDesde !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaDesde)) {
                 $docDate = isset($doc['marca_tiempo'])
-                    ? \Carbon\Carbon::parse($doc['marca_tiempo'])->timezone($tz)->toDateString()
+                    ? Carbon::parse($doc['marca_tiempo'])->timezone($tz)->toDateString()
                     : '';
                 if ($docDate === '' || $docDate < $fechaDesde) {
                     return false;
@@ -265,7 +279,7 @@ class AuditLogService
 
             if ($fechaHasta !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaHasta)) {
                 $docDate = isset($doc['marca_tiempo'])
-                    ? \Carbon\Carbon::parse($doc['marca_tiempo'])->timezone($tz)->toDateString()
+                    ? Carbon::parse($doc['marca_tiempo'])->timezone($tz)->toDateString()
                     : '';
                 if ($docDate === '' || $docDate > $fechaHasta) {
                     return false;
@@ -318,6 +332,7 @@ class AuditLogService
             'BLOQUEO_IDOR_PERFIL_AJENO',
             'BLOQUEO_IDOR_COMPROBANTE_AJENO',
             'BLOQUEO_IDOR_MANIPULACION_URL',
+            'BLOQUEO_EXCEPCION_INTEGRIDAD_BD',
         ];
 
         return match (strtolower($categoria)) {
@@ -351,6 +366,7 @@ class AuditLogService
             'BLOQUEO_IDOR_PERFIL_AJENO',
             'BLOQUEO_IDOR_COMPROBANTE_AJENO',
             'BLOQUEO_IDOR_MANIPULACION_URL',
+            'BLOQUEO_EXCEPCION_INTEGRIDAD_BD',
         ], true)) {
             return 'Seguridad';
         }
@@ -398,6 +414,7 @@ class AuditLogService
             'ACTUALIZACION_CONVENIO_SALUD' => 'Modificación de convenio de salud',
             'HABILITACION_CONVENIO_SALUD' => 'Habilitación de convenio de salud',
             'DESHABILITACION_CONVENIO_SALUD' => 'Suspensión de convenio de salud',
+            'SINCRONIZACION_OFICIAL_CONVENIOS' => 'Sincronización oficial en línea de convenios de salud',
             'CREACION_USUARIO_RBAC' => 'Registro de nuevo funcionario',
             'ACTUALIZACION_DATOS_PERSONAL' => 'Modificación de ficha de funcionario',
             'MODIFICACION_PRIVILEGIOS_RBAC' => 'Cambio de cargo / rol asignado',
@@ -405,6 +422,14 @@ class AuditLogService
             'BAJA_PERSONAL_FARMACIA' => 'Baja de cuenta de personal',
             'CONFIGURACION_ACCESO_RAPIDO_TERMINAL' => 'Asignación en panel de cambio rápido',
             'ACTUALIZACION_PANEL_CAMBIO_USUARIO' => 'Actualización de nómina y PINs de turno',
+            'ACTUALIZACION_PROMOCION_BELLEZA' => 'Actualización de promoción 2x1 en belleza',
+            'INSCRIPCION_CLIENTE_FIDELIZACION' => 'Inscripción de cliente en Club FarmaNet',
+            'ACTUALIZACION_CLIENTE_FIDELIZACION' => 'Actualización de ficha y consentimiento de cliente',
+            'ESTADO_CLIENTE_FIDELIZACION' => 'Cambio de estado de afiliación de cliente',
+            'ENVIO_CAMPANA_OFERTAS_CLUB' => 'Despacho de campaña promocional a suscriptores Opt-in',
+            'COMPROBANTE_ENVIADO_CORREO' => 'Envío de comprobante por correo electrónico',
+            'RECERTIFICACION_BITACORA_AUDITORIA' => 'Recertificación SHA-256 de bitácora forense',
+            'BLOQUEO_EXCEPCION_INTEGRIDAD_BD' => 'Bloqueo por validación de integridad en BD',
             'ACCESO_NO_AUTORIZADO_RBAC_403' => 'Acceso denegado por política RBAC',
             default => ucfirst(strtolower(str_replace('_', ' ', $eventoUpper))),
         };
@@ -425,16 +450,16 @@ class AuditLogService
         if ($evento === 'AUTORIZACION_RECETA_ISP') {
             $partes = [];
             if (! empty($detalles['folio_receta'])) {
-                $partes[] = 'Folio: ' . $detalles['folio_receta'];
+                $partes[] = 'Folio: '.$detalles['folio_receta'];
             }
             if (! empty($detalles['medicamento'])) {
-                $partes[] = 'Med: ' . $detalles['medicamento'];
+                $partes[] = 'Med: '.$detalles['medicamento'];
             }
             if (! empty($detalles['lote_codigo'])) {
-                $partes[] = 'Lote: ' . $detalles['lote_codigo'];
+                $partes[] = 'Lote: '.$detalles['lote_codigo'];
             }
             if (! empty($detalles['rut_paciente'])) {
-                $partes[] = 'Paciente: ' . $detalles['rut_paciente'];
+                $partes[] = 'Paciente: '.$detalles['rut_paciente'];
             }
 
             return implode(' | ', $partes);
@@ -500,7 +525,9 @@ class AuditLogService
 
     public function clearLogs(): void
     {
-        Storage::disk('local')->put($this->getCollectionPath(), json_encode([], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        $this->withExclusiveLock(function (): void {
+            Storage::disk($this->getDiskName())->put($this->getCollectionPath(), json_encode([], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        });
     }
 
     /**
@@ -509,53 +536,95 @@ class AuditLogService
      */
     public function resealChain(?User $adminUser = null): int
     {
-        $documents = $this->readRawDocuments();
-        $expectedPrev = 'GENESIS';
-        $normalized = [];
+        $count = $this->withExclusiveLock(function (): int {
+            $documents = $this->readRawDocuments();
+            $expectedPrev = 'GENESIS';
+            $normalized = [];
 
-        foreach ($documents as $doc) {
-            if (! is_array($doc)) {
-                continue;
+            foreach ($documents as $doc) {
+                if (! is_array($doc)) {
+                    continue;
+                }
+
+                $doc['previous_hash'] = $expectedPrev;
+                $doc['hash_bloque'] = $this->computeBlockHash([
+                    'evento' => $doc['evento'] ?? '',
+                    'marca_tiempo' => $doc['marca_tiempo'] ?? '',
+                    'rut_actor' => $doc['usuario_qf']['rut'] ?? 'N/A',
+                    'datos_dispensacion' => $doc['datos_dispensacion'] ?? [],
+                    'ip_origen' => $doc['contexto_red']['ip_origen'] ?? '',
+                    'previous_hash' => $expectedPrev,
+                ]);
+
+                $expectedPrev = $doc['hash_bloque'];
+                $normalized[] = $doc;
             }
 
-            $doc['previous_hash'] = $expectedPrev;
-            $doc['hash_bloque'] = $this->computeBlockHash([
-                'evento' => $doc['evento'] ?? '',
-                'marca_tiempo' => $doc['marca_tiempo'] ?? '',
-                'rut_actor' => $doc['usuario_qf']['rut'] ?? 'N/A',
-                'datos_dispensacion' => $doc['datos_dispensacion'] ?? [],
-                'ip_origen' => $doc['contexto_red']['ip_origen'] ?? '',
-                'previous_hash' => $expectedPrev,
-            ]);
+            Storage::disk($this->getDiskName())->put(
+                $this->getCollectionPath(),
+                json_encode($normalized, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
+            );
 
-            $expectedPrev = $doc['hash_bloque'];
-            $normalized[] = $doc;
-        }
-
-        Storage::disk('local')->put(
-            $this->getCollectionPath(),
-            json_encode($normalized, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
-        );
+            return count($normalized);
+        });
 
         if ($adminUser) {
             $this->recordSecurityEvent('RECERTIFICACION_BITACORA_AUDITORIA', [
-                'registros_normalizados' => count($normalized),
+                'registros_normalizados' => $count,
                 'detalle' => 'Cadena criptográfica SHA-256 verificada y resellada por Administración',
             ], $adminUser);
         }
 
-        return count($normalized);
+        return $count;
+    }
+
+    /**
+     * Ejecuta una operación de escritura documental bajo cerrojo exclusivo (LOCK_EX)
+     * para impedir condiciones de carrera sobre el encadenamiento SHA-256.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    private function withExclusiveLock(callable $callback): mixed
+    {
+        $diskName = $this->getDiskName();
+        if (config("filesystems.disks.{$diskName}.driver") !== 'local') {
+            return $callback();
+        }
+
+        $lockPath = Storage::disk($diskName)->path($this->getCollectionPath().'.lock');
+        $dir = dirname($lockPath);
+        if (! is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+
+        $handle = @fopen($lockPath, 'c+');
+        if ($handle === false) {
+            return $callback();
+        }
+
+        try {
+            flock($handle, LOCK_EX);
+
+            return $callback();
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 
     private function readRawDocuments(): array
     {
+        $disk = Storage::disk($this->getDiskName());
         $path = $this->getCollectionPath();
-        if (! Storage::disk('local')->exists($path)) {
+        if (! $disk->exists($path)) {
             return [];
         }
 
-        $raw = Storage::disk('local')->get($path);
-        $decoded = json_decode($raw, true);
+        $raw = $disk->get($path);
+        $decoded = json_decode((string) $raw, true);
 
         return is_array($decoded) ? $decoded : [];
     }
@@ -584,7 +653,7 @@ class AuditLogService
         $docs = $existing ?? $this->readRawDocuments();
         $docs[] = $document;
 
-        Storage::disk('local')->put(
+        Storage::disk($this->getDiskName())->put(
             $path,
             json_encode($docs, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
         );

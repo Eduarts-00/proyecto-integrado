@@ -3,6 +3,9 @@
     <h1>{{ $sale->nombre_documento }} {{ $sale->folio_documento }}</h1>
     <p>{{ $sale->fecha_venta->format('d-m-Y H:i') }} · {{ $sale->estado }}</p>
     <p>Operador {{ $sale->usuario?->nombre_completo ?? '—' }}</p>
+    @if($sale->cliente)
+        <p>Cliente {{ $sale->cliente->nombre_completo }} ({{ $sale->cliente->rut }})</p>
+    @endif
 </header>
 @if($recipient = $sale->receptor_documento)
     <section aria-label="Datos del receptor">

@@ -99,6 +99,6 @@ class RutValidator
         $body = substr($clean, 0, -1);
         $dv = substr($clean, -1);
 
-        return number_format((int) $body, 0, '', '.') . '-' . $dv;
+        return number_format((int) $body, 0, '', '.').'-'.$dv;
     }
 }

@@ -4,17 +4,22 @@ namespace Tests\Feature;
 
 use App\Mail\ReceiptMail;
 use App\Models\Batch;
+use App\Models\HealthAgreement;
 use App\Models\IspLog;
 use App\Models\Medication;
 use App\Models\Sale;
 use App\Models\User;
 use App\Services\AuditLogService;
+use App\Services\SaleService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
-class ExampleTest extends TestCase
+class FarmaNetSystemTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -117,7 +122,7 @@ class ExampleTest extends TestCase
 
         for ($terminal = 1; $terminal <= 50; $terminal++) {
             $resp = $this->actingAs($vendedor)
-                ->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class)
+                ->withoutMiddleware(ThrottleRequests::class)
                 ->postJson(route('pos.checkout'), [
                     'items' => [
                         ['id_medicamento' => $medUltimaCaja->id_medicamento, 'cantidad' => 1],
@@ -168,7 +173,7 @@ class ExampleTest extends TestCase
         $adminStoreResp->assertRedirect(route('convenios.index'));
 
         // Convenio vencido por fecha no aplica descuento en POS
-        $convenioVencido = \App\Models\HealthAgreement::create([
+        $convenioVencido = HealthAgreement::create([
             'nombre_convenio' => 'Convenio Expirado Test',
             'porcentaje_descuento' => 50,
             'fecha_inicio' => now()->subMonths(6)->toDateString(),
@@ -177,7 +182,7 @@ class ExampleTest extends TestCase
         ]);
         $this->assertFalse($convenioVencido->esta_vigente);
         $this->assertEquals('VENCIDO', $convenioVencido->estado_vigencia);
-        $copago = app(\App\Services\SaleService::class)->calculateCopay(10000, $convenioVencido);
+        $copago = app(SaleService::class)->calculateCopay(10000, $convenioVencido);
         $this->assertEquals(0, $copago['descuento_total']);
         $this->assertEquals(10000, $copago['total']);
     }
@@ -297,7 +302,7 @@ class ExampleTest extends TestCase
         $file = $excelResp->baseResponse->getFile();
         $this->assertFileExists($file->getPathname());
 
-        $zip = new \ZipArchive();
+        $zip = new \ZipArchive;
         $opened = $zip->open($file->getPathname());
         $this->assertTrue($opened === true, 'El archivo exportado debe ser un contenedor OpenXML (.xlsx) válido.');
 
@@ -338,7 +343,7 @@ class ExampleTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $vendedor = User::where('rut', '12.345.678-5')->firstOrFail();
-        $convenioGes = \App\Models\HealthAgreement::where('nombre_convenio', 'GES / AUGE')->firstOrFail();
+        $convenioGes = HealthAgreement::where('nombre_convenio', 'GES / AUGE')->firstOrFail();
         $losartan = Medication::where('codigo_barras', '780000100107')->firstOrFail(); // $7.490 (En vademécum GES 80%)
         $paracetamol = Medication::where('codigo_barras', '780000100104')->firstOrFail(); // $2.490 (Fuera de vademécum GES)
 
@@ -374,7 +379,7 @@ class ExampleTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $bodeguero = User::where('rut', '15.432.876-5')->firstOrFail();
-        $loteVitrina = \App\Models\Batch::where('lote_codigo', 'LOT-2024-013')
+        $loteVitrina = Batch::where('lote_codigo', 'LOT-2024-013')
             ->where('ubicacion', 'VITRINA')
             ->firstOrFail(); // Tramadol 50mg (25 u. en Vitrina)
 
@@ -390,7 +395,7 @@ class ExampleTest extends TestCase
 
         $this->assertEquals(15, $loteVitrina->fresh()->cantidad);
 
-        $loteBodega = \App\Models\Batch::where('lote_codigo', 'LOT-2024-013')
+        $loteBodega = Batch::where('lote_codigo', 'LOT-2024-013')
             ->where('ubicacion', 'BODEGA')
             ->firstOrFail();
         $this->assertEquals(10, $loteBodega->cantidad);
@@ -418,7 +423,7 @@ class ExampleTest extends TestCase
         $qf = User::where('rut', '11.222.333-4')->firstOrFail();
         $bodeguero = User::where('rut', '15.432.876-5')->firstOrFail();
         $admin = User::where('rut', '10.111.222-3')->firstOrFail();
-        $loteCritico = \App\Models\Batch::where('lote_codigo', 'LOT-2024-005')->firstOrFail(); // Clonazepam 5 días para vencer
+        $loteCritico = Batch::where('lote_codigo', 'LOT-2024-005')->firstOrFail(); // Clonazepam 5 días para vencer
 
         $this->assertTrue($loteCritico->activo);
 
@@ -609,8 +614,8 @@ class ExampleTest extends TestCase
         $compraResp->assertRedirect(route('inventario.index', ['ubicacion' => 'VITRINA']));
 
         // 4. Registrar una Venta en el POS y verificar que actualice recaudación, boletas y arqueo en el Dashboard
-        $ventasAntes = (float) \App\Models\Sale::sum('total');
-        $boletasAntes = \App\Models\Sale::count();
+        $ventasAntes = (float) Sale::sum('total');
+        $boletasAntes = Sale::count();
 
         $ventaResp = $this->actingAs($admin)->post(route('pos.checkout'), [
             'items' => [
@@ -619,8 +624,8 @@ class ExampleTest extends TestCase
         ]);
         $ventaResp->assertRedirect(route('pos.index'));
 
-        $ventasDespues = (float) \App\Models\Sale::sum('total');
-        $boletasDespues = \App\Models\Sale::count();
+        $ventasDespues = (float) Sale::sum('total');
+        $boletasDespues = Sale::count();
 
         $this->assertEquals($boletasAntes + 1, $boletasDespues);
         $this->assertGreaterThan($ventasAntes, $ventasDespues);
@@ -855,7 +860,7 @@ class ExampleTest extends TestCase
             ]);
         $badPassResp->assertRedirect(route('perfil.index'));
         $badPassResp->assertSessionHasErrors('current_password');
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('Password123!', $vendedor->fresh()->password_hash));
+        $this->assertTrue(Hash::check('Password123!', $vendedor->fresh()->password_hash));
 
         // 3. Cambio de contraseña exitoso con contraseña actual válida
         $okPassResp = $this->actingAs($vendedor)
@@ -867,7 +872,7 @@ class ExampleTest extends TestCase
             ]);
         $okPassResp->assertRedirect(route('perfil.index'));
         $okPassResp->assertSessionHas('success');
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('NuevaClaveSegura2026', $vendedor->fresh()->password_hash));
+        $this->assertTrue(Hash::check('NuevaClaveSegura2026', $vendedor->fresh()->password_hash));
 
         // 4. Actualización de datos de perfil propio
         $updateProfileResp = $this->actingAs($vendedor)
@@ -878,7 +883,7 @@ class ExampleTest extends TestCase
             ]);
         $updateProfileResp->assertRedirect(route('perfil.index'));
         $this->assertEquals('Ana Torres Actualizada', $vendedor->fresh()->nombre_completo);
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('4321', $vendedor->fresh()->pin_acceso));
+        $this->assertTrue(Hash::check('4321', $vendedor->fresh()->pin_acceso));
 
         // 5. Verificar que el cambio de contraseña quedó registrado en los logs de auditoría
         $logs = app(AuditLogService::class)->getFilteredLogs(['categoria' => 'modificaciones']);
@@ -912,7 +917,7 @@ class ExampleTest extends TestCase
         );
 
         $file = $excelResp->baseResponse->getFile();
-        $zip = new \ZipArchive();
+        $zip = new \ZipArchive;
         $this->assertTrue($zip->open($file->getPathname()) === true);
         $workbookXml = $zip->getFromName('xl/workbook.xml');
         $this->assertStringContainsString('1. Bitácora General Logs', $workbookXml);
@@ -935,5 +940,123 @@ class ExampleTest extends TestCase
         $this->assertIsArray($decodedJson);
         $this->assertTrue($decodedJson['integridad_cadena_sha256']);
         $this->assertNotEmpty($decodedJson['registros']);
+    }
+
+    /**
+     * Blindaje Anti-Reutilización y Aislamiento por Medicamento en Autorizaciones ISP:
+     * 1. Una autorización Q.F. aprobada para 1 unidad de Clonazepam NO permite cobrar Tramadol ni exceder la cantidad aprobada.
+     * 2. Una vez consumida en una venta, el id_registro ISP no puede reutilizarse en una segunda compra.
+     */
+    public function test_prevencion_reutilizacion_y_escalamiento_de_autorizacion_isp(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $vendedor = User::where('rut', '12.345.678-5')->firstOrFail();
+        $qf = User::where('rut', '11.222.333-4')->firstOrFail();
+        $clonazepam = Medication::where('nombre_comercial', 'Clonazepam 2mg')->firstOrFail();
+        $tramadol = Medication::where('nombre_comercial', 'Tramadol 50mg')->firstOrFail();
+
+        $autorizacionClona = IspLog::create([
+            'id_medicamento' => $clonazepam->id_medicamento,
+            'id_vendedor' => $vendedor->id_usuario,
+            'id_qf_autorizador' => $qf->id_usuario,
+            'cantidad' => 1,
+            'folio_receta' => 'REC-2026-9900',
+            'rut_paciente' => '12.345.678-5',
+            'rut_medico' => '09.876.543-2',
+            'estado' => 'AUTORIZADO',
+            'fecha_autorizacion' => now(),
+        ]);
+
+        // 1. No permite usar la autorización de Clonazepam para comprar Tramadol sin su propia receta aprobada
+        $this->actingAs($vendedor)->postJson(route('pos.checkout'), [
+            'items' => [
+                ['id_medicamento' => $clonazepam->id_medicamento, 'cantidad' => 1],
+                ['id_medicamento' => $tramadol->id_medicamento, 'cantidad' => 1],
+            ],
+        ])->assertStatus(403);
+
+        // 2. No permite comprar más unidades (3 u.) que las autorizadas en la receta (1 u.)
+        $this->actingAs($vendedor)->postJson(route('pos.checkout'), [
+            'items' => [
+                ['id_medicamento' => $clonazepam->id_medicamento, 'cantidad' => 3],
+            ],
+        ])->assertStatus(403);
+
+        // 3. Compra legítima de 1 unidad de Clonazepam consume la autorización
+        $this->actingAs($vendedor)->postJson(route('pos.checkout'), [
+            'items' => [
+                ['id_medicamento' => $clonazepam->id_medicamento, 'cantidad' => 1],
+            ],
+        ])->assertOk();
+
+        // 4. Intentar reutilizar explícitamente el mismo id_registro ya facturado es rechazado (403)
+        $this->actingAs($vendedor)->postJson(route('pos.checkout'), [
+            'items' => [
+                ['id_medicamento' => $clonazepam->id_medicamento, 'cantidad' => 1],
+            ],
+            'autorizacion_isp' => [
+                'id_registro' => $autorizacionClona->id_registro,
+            ],
+        ])->assertStatus(403);
+    }
+
+    /**
+     * Verifica defensas adicionales de calidad profesional:
+     * 1. Neutralización de CSV Formula Injection en exportación de bitácora.
+     * 2. Comando CLI `farmanet:verify-audit` para auditoría forense automatizada.
+     * 3. Login flexible (RUN sin puntos o correo) y validación MFA con múltiples Químicos Farmacéuticos.
+     */
+    public function test_proteccion_csv_injection_comando_cli_auditoria_y_soporte_multi_qf(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $admin = User::where('rut', '10.111.222-3')->firstOrFail();
+        $vendedor = User::where('rut', '12.345.678-5')->firstOrFail();
+
+        // 1. Login mediante RUN sin puntos y correo en mayúsculas
+        $this->post(route('login.submit'), [
+            'rut' => '12345678-5',
+            'password' => 'Password123!',
+        ])->assertRedirect(route('pos.index'));
+
+        $this->post(route('logout'));
+
+        $this->post(route('login.submit'), [
+            'rut' => 'ANA.TORRES@FARMANET.CL',
+            'password' => 'Password123!',
+        ])->assertRedirect(route('pos.index'));
+
+        // 2. Soporte de múltiples Químicos Farmacéuticos en validación MFA en vivo
+        $segundoQf = User::factory()->pharmacist('8899')->create([
+            'nombre_completo' => 'Q.F. Daniela Soto',
+        ]);
+
+        $this->actingAs($vendedor)->postJson(route('auth.validate_mfa'), [
+            'pin_qf' => '8899',
+        ])->assertOk()
+            ->assertJsonPath('valid', true)
+            ->assertJsonPath('qf_user_id', $segundoQf->id_usuario);
+
+        // 3. Neutralización de CSV Formula Injection al exportar bitácora
+        $auditService = app(AuditLogService::class);
+        $auditService->recordSecurityEvent('LOGIN_FALLIDO', [
+            'rut_intentado' => '=CMD|\'/C calc\'!A0',
+        ]);
+
+        $csvResp = $this->actingAs($admin)->get(route('usuarios.logs.export.csv'));
+        $csvResp->assertOk();
+        $csvContent = $csvResp->streamedContent();
+        $this->assertStringNotContainsString(';=CMD|', $csvContent);
+
+        // 4. Comando CLI farmanet:verify-audit detecta cadena íntegra (0) y alteración manual (1)
+        $this->artisan('farmanet:verify-audit')->assertExitCode(0);
+
+        $path = Storage::disk('local')->path('mongodb_audit_logs_testing.json');
+        $docs = json_decode((string) file_get_contents($path), true);
+        $docs[0]['datos_dispensacion']['alterado'] = 'manipulacion_externa';
+        file_put_contents($path, json_encode($docs));
+
+        $this->artisan('farmanet:verify-audit')->assertExitCode(1);
     }
 }

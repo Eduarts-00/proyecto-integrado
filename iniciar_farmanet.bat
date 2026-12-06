@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title FarmaNet Pro - Servidor de Desarrollo (Laravel 11 + MySQL XAMPP)
+title FarmaNet Pro - Servidor de Desarrollo (Laravel 12 + MySQL XAMPP)
 cd /d "%~dp0"
 
 echo ================================================================

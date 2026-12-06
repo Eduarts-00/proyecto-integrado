@@ -112,7 +112,7 @@ class ReceiptController extends Controller
 
     private function receipt(Request $request, int $venta, AuditLogService $auditLogService): Sale
     {
-        $sale = $this->sales($request, [])->with('detalles.medicamento')->find($venta);
+        $sale = $this->sales($request, [])->with(['detalles.medicamento', 'cliente'])->find($venta);
 
         if (! $sale) {
             // Si la venta existe en la base de datos pero pertenece a otro operador, registrar intento IDOR
@@ -164,7 +164,7 @@ class ReceiptController extends Controller
             'summary_rows' => [['TOTAL', '', '', '', '', '', '', ...$totals]],
         ]]);
 
-        return response()->download($file, 'FarmaNet_Comprobantes_' . today()->format('Y-m-d') . '.xlsx', [
+        return response()->download($file, 'FarmaNet_Comprobantes_'.today()->format('Y-m-d').'.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ])->deleteFileAfterSend();
     }

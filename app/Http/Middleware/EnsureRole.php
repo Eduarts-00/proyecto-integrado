@@ -57,7 +57,7 @@ class EnsureRole
 
             if ($request->expectsJson()) {
                 return response()->json([
-                    'error' => 'Acceso denegado (403 Forbidden). Su rol (' . $user->role_label . ') no tiene privilegios para este módulo.',
+                    'error' => 'Acceso denegado (403 Forbidden). Su rol ('.$user->role_label.') no tiene privilegios para este módulo.',
                 ], 403);
             }
 

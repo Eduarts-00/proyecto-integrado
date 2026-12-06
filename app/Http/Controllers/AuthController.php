@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Services\AuditLogService;
+use App\Services\RutValidator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -23,6 +24,11 @@ use Illuminate\View\View;
  */
 class AuthController extends Controller
 {
+    /**
+     * Hash Bcrypt señuelo para mantener tiempo constante ante usuarios inexistentes (NIST SP 800-63B).
+     */
+    private const DUMMY_BCRYPT_HASH = '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi';
+
     public function __construct(private readonly AuditLogService $auditLogService) {}
 
     public function showLogin(): View
@@ -45,18 +51,20 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'min:4', 'max:64'],
         ]);
 
-        $rutInput = strtoupper(trim($credentials['rut']));
-        $cleanInput = preg_replace('/[^0-9K]/', '', $rutInput);
+        $rawIdentifier = trim($credentials['rut']);
+        $rutUpper = strtoupper($rawIdentifier);
+        $formattedRut = RutValidator::format($rutUpper);
+        $emailLower = strtolower($rawIdentifier);
 
         $user = User::with('rol')
-            ->get()
-            ->first(function (User $u) use ($cleanInput, $rutInput) {
-                $cleanDb = preg_replace('/[^0-9K]/', '', strtoupper($u->rut));
+            ->whereIn('rut', array_unique([$formattedRut, $rutUpper]))
+            ->orWhereRaw('LOWER(email) = ?', [$emailLower])
+            ->first();
 
-                return $cleanDb === $cleanInput || strtolower($u->email) === strtolower($rutInput);
-            });
+        $passwordHash = $user?->password_hash ?: self::DUMMY_BCRYPT_HASH;
+        $passwordValid = Hash::check($credentials['password'], $passwordHash);
 
-        if (! $user || ! $user->activo || ! Hash::check($credentials['password'], $user->password_hash)) {
+        if (! $user || ! $user->activo || ! $passwordValid) {
             $this->auditLogService->recordSecurityEvent('LOGIN_FALLIDO', [
                 'rut_intentado' => $credentials['rut'],
             ], $user);
@@ -146,14 +154,18 @@ class AuthController extends Controller
     {
         $data = $request->validate([
             'pin_qf' => ['required', 'string', 'min:4', 'max:10'],
+            'qf_user_id' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $qf = User::with('rol')
+        $qfCandidates = User::with('rol')
             ->whereHas('rol', fn ($q) => $q->where('codigo_rol', 'quimico_farmaceutico'))
             ->where('activo', true)
-            ->first();
+            ->when(! empty($data['qf_user_id']), fn ($q) => $q->where('id_usuario', (int) $data['qf_user_id']))
+            ->get();
 
-        if (! $qf || ! Hash::check($data['pin_qf'], $qf->pin_qf)) {
+        $qf = $qfCandidates->first(fn (User $candidate) => $candidate->pin_qf && Hash::check($data['pin_qf'], $candidate->pin_qf));
+
+        if (! $qf) {
             $this->auditLogService->recordSecurityEvent('MFA_PIN_QF_FALLIDO', [
                 'intento' => 'PIN Q.F. rechazado',
             ], Auth::user());

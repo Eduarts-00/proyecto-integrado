@@ -3,12 +3,22 @@
 namespace App\Http\Controllers;
 
 use App\Models\BeautyPromotion;
+use App\Services\AuditLogService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
+/**
+ * ============================================================================
+ * CONTROLADOR DE PROMOCIONES COMERCIALES: BeautyPromotionController
+ * ============================================================================
+ * Permite al Administrador General configurar los días de vigencia y el estado
+ * de la promoción 2x1 para productos de cuidado personal y belleza.
+ */
 class BeautyPromotionController extends Controller
 {
+    public function __construct(private readonly AuditLogService $auditLogService) {}
+
     public function edit(): View
     {
         return view('promociones.belleza', [
@@ -27,10 +37,18 @@ class BeautyPromotionController extends Controller
             'dias.required' => 'Selecciona al menos un día para la promoción.',
         ]);
 
+        $activa = $request->boolean('activa');
+        $dias = array_values(array_map('intval', $data['dias']));
+
         BeautyPromotion::current()->update([
-            'activa' => $request->boolean('activa'),
-            'dias' => array_map('intval', $data['dias']),
+            'activa' => $activa,
+            'dias' => $dias,
         ]);
+
+        $this->auditLogService->recordSecurityEvent('ACTUALIZACION_PROMOCION_BELLEZA', [
+            'activa' => $activa,
+            'dias_iso' => $dias,
+        ], $request->user());
 
         return redirect()->route('promociones.edit')->with('success', 'Promoción 2x1 actualizada.');
     }

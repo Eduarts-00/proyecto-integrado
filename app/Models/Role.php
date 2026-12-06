@@ -19,6 +19,7 @@ class Role extends Model
 
     // BLOQUE 1: Mapeo de tabla y clave primaria
     protected $table = 'roles';
+
     protected $primaryKey = 'id_rol';
 
     protected $fillable = [

@@ -2,15 +2,28 @@
 
 /**
  * ============================================================================
- * RUTAS Y COMANDOS DE CONSOLA (routes/console.php)
+ * COMANDOS DE CONSOLA Y TAREAS DE DIAGNÓSTICO (routes/console.php)
  * ============================================================================
- * Define los comandos personalizados ejecutables mediante la terminal Artisan.
+ * Comandos CLI administrativos y de verificación forense para FarmaNet Pro.
  */
 
-use Illuminate\Foundation\Inspiring;
+use App\Services\AuditLogService;
 use Illuminate\Support\Facades\Artisan;
 
-// Comando de ejemplo de consola para verificar el estado del intérprete Artisan
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Muestra una cita en la consola para diagnóstico de Artisan')->hourly();
+Artisan::command('farmanet:verify-audit', function (AuditLogService $auditLogService): int {
+    $report = $auditLogService->getIntegrityReport();
+    $total = count($auditLogService->getLogs());
+
+    if ($report['is_valid']) {
+        $this->info("Cadena de auditoría SHA-256 íntegra ({$total} registro(s) verificado(s)).");
+
+        return self::SUCCESS;
+    }
+
+    $this->error("Alerta forense: {$report['compromised_count']} registro(s) comprometido(s).");
+    if ($report['first_failure_detail']) {
+        $this->line('Detalle inicial: '.$report['first_failure_detail']);
+    }
+
+    return self::FAILURE;
+})->purpose('Verifica criptográficamente la integridad SHA-256 de la bitácora de auditoría');

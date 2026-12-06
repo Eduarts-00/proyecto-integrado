@@ -78,7 +78,7 @@ class InventoryService
         $stockTotalDisponible = $lotesVigentes->sum('cantidad');
 
         if ($stockTotalDisponible < $cantidadRequerida) {
-            throw new RuntimeException('Stock insuficiente en ' . $ubicacion . ' para completar la operación.', 409);
+            throw new RuntimeException('Stock insuficiente en '.$ubicacion.' para completar la operación.', 409);
         }
 
         $restante = $cantidadRequerida;
@@ -116,12 +116,33 @@ class InventoryService
         }
 
         return DB::transaction(function () use ($data, $cantidad) {
+            $idMedicamento = (int) $data['id_medicamento'];
+            $loteCodigo = strtoupper(trim((string) $data['lote_codigo']));
+            $ubicacion = (string) $data['ubicacion'];
+            $fechaVencimiento = (string) $data['fecha_vencimiento'];
+
+            if (Batch::where('lote_codigo', $loteCodigo)->where('id_medicamento', '!=', $idMedicamento)->lockForUpdate()->exists()) {
+                throw new RuntimeException("El código de lote {$loteCodigo} ya está asignado a otro producto del catálogo.", 422);
+            }
+
+            if (Batch::where('id_medicamento', $idMedicamento)->where('lote_codigo', $loteCodigo)->where('ubicacion', $ubicacion)->lockForUpdate()->exists()) {
+                throw new RuntimeException("Ya existe una remesa registrada con el lote {$loteCodigo} en {$ubicacion} para este producto.", 422);
+            }
+
+            $loteOtraUbicacion = Batch::where('id_medicamento', $idMedicamento)
+                ->where('lote_codigo', $loteCodigo)
+                ->lockForUpdate()
+                ->first();
+            if ($loteOtraUbicacion && $loteOtraUbicacion->fecha_vencimiento?->toDateString() !== $fechaVencimiento) {
+                throw new RuntimeException("El lote {$loteCodigo} ya existe con vencimiento {$loteOtraUbicacion->fecha_vencimiento->format('d-m-Y')}; no puede registrarse con otra fecha distinta.", 422);
+            }
+
             return Batch::create([
-                'id_medicamento' => (int) $data['id_medicamento'],
-                'lote_codigo' => strtoupper(trim((string) $data['lote_codigo'])),
-                'ubicacion' => (string) $data['ubicacion'],
+                'id_medicamento' => $idMedicamento,
+                'lote_codigo' => $loteCodigo,
+                'ubicacion' => $ubicacion,
                 'cantidad' => $cantidad,
-                'fecha_vencimiento' => (string) $data['fecha_vencimiento'],
+                'fecha_vencimiento' => $fechaVencimiento,
                 'fecha_ingreso' => now()->toDateString(),
                 'activo' => true,
             ]);
@@ -297,9 +318,14 @@ class InventoryService
 
             $cantidadInicial = min(self::MAX_CANTIDAD_LOTE, max(0, (int) ($data['cantidad_inicial'] ?? 0)));
             if ($cantidadInicial > 0 && ! empty($data['lote_codigo']) && ! empty($data['fecha_vencimiento'])) {
+                $loteInicial = strtoupper(trim((string) $data['lote_codigo']));
+                if (Batch::where('lote_codigo', $loteInicial)->lockForUpdate()->exists()) {
+                    throw new RuntimeException("El código de lote {$loteInicial} ya se encuentra registrado en el inventario.", 422);
+                }
+
                 Batch::create([
                     'id_medicamento' => $medicamento->id_medicamento,
-                    'lote_codigo' => strtoupper(trim((string) $data['lote_codigo'])),
+                    'lote_codigo' => $loteInicial,
                     'ubicacion' => (string) ($data['ubicacion_inicial'] ?? 'BODEGA'),
                     'cantidad' => $cantidadInicial,
                     'fecha_vencimiento' => (string) $data['fecha_vencimiento'],

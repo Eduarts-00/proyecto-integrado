@@ -46,6 +46,7 @@ class SanitizeAndSecureMiddleware
         'idMedicamento',
         'idLote',
         'idConvenio',
+        'idCliente',
         'idRegistro',
         'venta',
     ];
@@ -82,8 +83,8 @@ class SanitizeAndSecureMiddleware
             }
         }
 
-        // 2. Sanitiza recursivamente todos los inputs recibidos del formulario o query string
-        $sanitized = $this->sanitizeArray($request->all());
+        // 2. Sanitiza recursivamente los inputs escalares/arreglos sin contaminar bolsas de archivos subidos
+        $sanitized = $this->sanitizeArray($request->input());
         $request->merge($sanitized);
 
         return $next($request);

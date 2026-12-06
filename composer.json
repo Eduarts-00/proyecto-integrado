@@ -1,23 +1,38 @@
 {
-    "name": "laravel/laravel",
+    "name": "farmanet/farmanet-pro",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
-    "keywords": ["laravel", "framework"],
+    "description": "Plataforma web de gestión operativa, trazabilidad logística FEFO, fiscalización sanitaria ISP y auditoría forense SHA-256 para farmacia privada en Chile.",
+    "keywords": [
+        "farmanet",
+        "laravel",
+        "pharmacy",
+        "fefo",
+        "isp",
+        "rbac",
+        "cybersecurity"
+    ],
     "license": "MIT",
+    "authors": [
+        {
+            "name": "Diego Elgueta"
+        },
+        {
+            "name": "Angel Lara"
+        }
+    ],
     "require": {
         "php": "^8.2",
         "dompdf/dompdf": "^3.1",
-        "laravel/framework": "^11.0",
-        "laravel/tinker": "^2.9"
+        "laravel/framework": "^12.0",
+        "laravel/tinker": "^2.10"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
         "laravel/pint": "^1.13",
-        "laravel/sail": "^1.26",
+        "laravel/sail": "^1.41",
         "mockery/mockery": "^1.6",
-        "nunomaduro/collision": "^8.0",
-        "phpunit/phpunit": "^10.5",
-        "spatie/laravel-ignition": "^2.4"
+        "nunomaduro/collision": "^8.6",
+        "phpunit/phpunit": "^11.5.3"
     },
     "autoload": {
         "psr-4": {
@@ -46,11 +61,21 @@
             "@php artisan key:generate --ansi",
             "@php -r \"file_exists('database/database.sqlite') || touch('database/database.sqlite');\"",
             "@php artisan migrate --ansi"
+        ],
+        "lint": "@php vendor/bin/pint --test",
+        "format": "@php vendor/bin/pint",
+        "audit-deps": "@composer audit",
+        "test": "@php artisan test",
+        "verify-audit": "@php artisan farmanet:verify-audit",
+        "check": [
+            "@lint",
+            "@audit-deps",
+            "@test"
         ]
     },
     "extra": {
         "branch-alias": {
-            "dev-master": "11.x-dev"
+            "dev-master": "12.x-dev"
         },
         "laravel": {
             "dont-discover": []

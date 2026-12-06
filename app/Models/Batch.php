@@ -21,6 +21,7 @@ class Batch extends Model
 
     // BLOQUE 1: Mapeo de tabla, clave primaria y atributos de lote/baja sanitaria
     protected $table = 'inventario_lotes';
+
     protected $primaryKey = 'id_lote';
 
     protected $fillable = [

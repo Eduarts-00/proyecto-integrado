@@ -1,5 +1,7 @@
 * text=auto eol=lf
 
+*.bat text eol=crlf
+*.sh text eol=lf
 *.blade.php diff=html
 *.css diff=css
 *.html diff=html
@@ -7,5 +9,7 @@
 *.php diff=php
 
 /.github export-ignore
-CHANGELOG.md export-ignore
-.styleci.yml export-ignore
+/docs export-ignore
+/tests export-ignore
+phpunit.xml export-ignore
+pint.json export-ignore
