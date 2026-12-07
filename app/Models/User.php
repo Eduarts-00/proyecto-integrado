@@ -54,6 +54,8 @@ class User extends Authenticatable
         'acceso_rapido',
         'pin_acceso',
         'activo',
+        'solicitud_clave_at',
+        'motivo_solicitud_clave',
     ];
 
     // Atributos sensibles ocultos automáticamente al serializar el modelo a JSON
@@ -69,6 +71,7 @@ class User extends Authenticatable
         return [
             'activo' => 'boolean',
             'acceso_rapido' => 'boolean',
+            'solicitud_clave_at' => 'datetime',
         ];
     }
 

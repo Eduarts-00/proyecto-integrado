@@ -26,6 +26,62 @@
         </div>
     </div>
 
+    {{-- Bandeja Ejecutiva de Solicitudes Pendientes de Recuperación de Contraseña --}}
+    @php
+        $solicitudesPendientes = $usuarios->filter(fn ($usr) => ! empty($usr->solicitud_clave_at));
+    @endphp
+    @if($solicitudesPendientes->isNotEmpty())
+        <div id="solicitudes-recuperacion" class="bg-indigo-50/80 rounded-2xl border border-indigo-200 p-4 shadow-2xs space-y-3">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <span class="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">🔑</span>
+                    <div>
+                        <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">
+                            Solicitudes de Recuperación de Contraseña ({{ $solicitudesPendientes->count() }})
+                        </h2>
+                        <p class="text-[11px] text-indigo-800/80">
+                            Al aprobar, se asigna temporalmente la clave inicial (<code>farmacia123</code>) obligando al funcionario a definir su nueva clave secreta apenas ingrese.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="divide-y divide-indigo-200/70 bg-white rounded-xl border border-indigo-200/80 overflow-hidden">
+                @foreach($solicitudesPendientes as $solUser)
+                    <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                        <div>
+                            <div class="font-bold text-slate-900">
+                                {{ $solUser->nombre_completo }}
+                                <span class="font-mono-code text-[11px] text-slate-500 font-normal ml-1">({{ $solUser->rut }} • {{ $solUser->rol?->nombre_rol }})</span>
+                            </div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">
+                                Motivo: <strong class="text-slate-700">{{ $solUser->motivo_solicitud_clave ?? 'Olvido de credenciales' }}</strong>
+                                • Solicitado {{ $solUser->solicitud_clave_at?->diffForHumans() }}
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <form action="{{ route('usuarios.reset_password', $solUser->id_usuario) }}" method="POST">
+                                @csrf
+                                <button type="submit"
+                                        class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-2xs transition">
+                                    ✓ Aprobar y Habilitar Acceso
+                                </button>
+                            </form>
+                            <form action="{{ route('usuarios.dismiss_password_request', $solUser->id_usuario) }}" method="POST">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit"
+                                        class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-600 font-semibold text-xs transition">
+                                    Descartar
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     <!-- Tabla de Usuarios y Asignación de Cargos -->
     <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="px-6 py-3.5 border-b border-slate-200 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
@@ -601,7 +657,14 @@
                     </select>
                 </div>
                 <div>
-                    <label class="block font-bold text-slate-700 mb-1">Nueva Contraseña</label>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="block font-bold text-slate-700">Nueva Contraseña</label>
+                        <button type="button"
+                                onclick="const inp = document.getElementById('edit-password'); if (inp) { inp.type = 'text'; inp.value = '{{ \App\Models\User::DEFAULT_TEMP_PASSWORD }}'; }"
+                                class="text-[10px] font-bold text-[#1E40AF] hover:underline">
+                            Usar temporal ({{ \App\Models\User::DEFAULT_TEMP_PASSWORD }})
+                        </button>
+                    </div>
                     <input type="password" id="edit-password" name="password" placeholder="Dejar vacío para mantener"
                            minlength="8" maxlength="32"
                            class="w-full px-3 py-2 rounded-lg border border-slate-300">

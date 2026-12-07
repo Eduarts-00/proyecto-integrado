@@ -78,6 +78,12 @@
             </div>
             <p class="text-xs text-slate-500 mt-1 mb-6">Ingresa tus credenciales institucionales</p>
 
+            @if(session('success') || session('status'))
+                <div class="mb-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                    ✅ {{ session('success') ?? session('status') }}
+                </div>
+            @endif
+
             @if($errors->any())
                 <div class="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
                     {{ $errors->first() }}
@@ -102,7 +108,14 @@
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Contraseña</label>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="login-input-password" class="block text-xs font-semibold text-slate-700">Contraseña</label>
+                        <a href="{{ route('password.request') }}"
+                           onclick="const r = document.getElementById('login-input-rut')?.value?.trim(); if (r) { this.href = '{{ route('password.request') }}?id=' + encodeURIComponent(r); }"
+                           class="text-xs font-semibold text-[#1E40AF] hover:text-blue-900 hover:underline transition">
+                            ¿Olvidaste tu contraseña?
+                        </a>
+                    </div>
                     <div class="relative">
                         <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-xs">🔑</span>
                         <input type="password" id="login-input-password" name="password" required

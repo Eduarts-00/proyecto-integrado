@@ -16,6 +16,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HealthAgreementController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\IspValidationController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\UserController;
@@ -37,6 +38,13 @@ Route::get('/login/csrf', function () {
     return response()->json(['token' => csrf_token()], 200, ['Cache-Control' => 'private, no-store']);
 })->middleware('throttle:45,1,login-csrf:')->name('login.csrf');
 Route::post('/login/demo/{role}', [AuthController::class, 'quickLogin'])->middleware('throttle:10,1')->name('login.demo');
+Route::get('/recuperar-contrasena', [PasswordResetController::class, 'showForgotForm'])->name('password.request');
+Route::post('/recuperar-contrasena/identificar', [PasswordResetController::class, 'identifyAccount'])->middleware('throttle:12,1,pwd-identify:')->name('password.identify');
+Route::post('/recuperar-contrasena', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:6,1,pwd-email:')->name('password.email');
+Route::post('/recuperar-contrasena/verificar-codigo', [PasswordResetController::class, 'verifyEmailCode'])->middleware('throttle:10,1,pwd-otp:')->name('password.verify_code');
+Route::post('/recuperar-contrasena/solicitar-admin', [PasswordResetController::class, 'requestAdminAssistance'])->middleware('throttle:6,1,pwd-admin:')->name('password.request_admin');
+Route::get('/restablecer-contrasena/{token}', [PasswordResetController::class, 'showResetForm'])->name('password.reset');
+Route::post('/restablecer-contrasena', [PasswordResetController::class, 'resetPassword'])->middleware('throttle:10,1,pwd-update:')->name('password.update');
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
 /* ============================================================================
@@ -191,6 +199,8 @@ Route::middleware(['auth'])->group(function () {
         Route::put('/usuarios/{idUsuario}', [UserController::class, 'update'])->whereNumber('idUsuario')->name('usuarios.update');
         Route::put('/usuarios/{idUsuario}/rol', [UserController::class, 'updateRole'])->whereNumber('idUsuario')->name('usuarios.update_role');
         Route::patch('/usuarios/{idUsuario}/estado', [UserController::class, 'toggleStatus'])->whereNumber('idUsuario')->name('usuarios.toggle_status');
+        Route::post('/usuarios/{idUsuario}/restablecer-clave', [UserController::class, 'resetTemporaryPassword'])->whereNumber('idUsuario')->middleware('throttle:15,1,admin-pwd-reset:')->name('usuarios.reset_password');
+        Route::delete('/usuarios/{idUsuario}/solicitud-clave', [UserController::class, 'dismissPasswordRequest'])->whereNumber('idUsuario')->name('usuarios.dismiss_password_request');
         Route::patch('/usuarios/{idUsuario}/acceso-rapido', [UserController::class, 'toggleQuickAccess'])->whereNumber('idUsuario')->name('usuarios.toggle_quick_access');
     });
 });

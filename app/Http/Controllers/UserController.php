@@ -601,6 +601,55 @@ class UserController extends Controller
             ->with('success', "Datos de '{$usuario->nombre_completo}' actualizados correctamente.");
     }
 
+    /**
+     * Contingencia Administrativa: Restablece la contraseña de un funcionario a la clave
+     * temporal inicial ('farmacia123') para que el sistema le exija definir una nueva clave
+     * secreta apenas inicie sesión (sin alterar el PIN sanitario Q.F. por Separación de Funciones).
+     */
+    public function resetTemporaryPassword(Request $request, int $idUsuario)
+    {
+        $usuario = User::with('rol')->findOrFail($idUsuario);
+
+        if ((int) $usuario->id_usuario === (int) $request->user()?->id_usuario) {
+            return back()->with('error', 'Para cambiar su propia contraseña actual utilice la sección Mi Perfil.');
+        }
+
+        $usuario->update([
+            'password_hash' => Hash::make(User::DEFAULT_TEMP_PASSWORD),
+            'solicitud_clave_at' => null,
+            'motivo_solicitud_clave' => null,
+        ]);
+
+        if (! empty($usuario->email)) {
+            DB::table('password_reset_tokens')
+                ->whereRaw('LOWER(email) = ?', [strtolower($usuario->email)])
+                ->delete();
+        }
+        DB::table('sessions')->where('user_id', $usuario->id_usuario)->delete();
+
+        $this->auditLogService->recordSecurityEvent('RESTABLECIMIENTO_CLAVE_POR_ADMIN', [
+            'usuario_afectado' => $usuario->rut,
+            'nombre' => $usuario->nombre_completo,
+            'rol' => $usuario->role,
+            'detalle' => 'Clave restablecida a temporal obligando cambio en próximo inicio de sesión',
+        ], $request->user());
+
+        return redirect()->route('usuarios.index')
+            ->with('success', "Solicitud aprobada: La contraseña de '{$usuario->nombre_completo}' quedó restablecida temporalmente a '".User::DEFAULT_TEMP_PASSWORD."'. Al iniciar sesión deberá definir su nueva clave secreta.");
+    }
+
+    public function dismissPasswordRequest(Request $request, int $idUsuario)
+    {
+        $usuario = User::findOrFail($idUsuario);
+        $usuario->update([
+            'solicitud_clave_at' => null,
+            'motivo_solicitud_clave' => null,
+        ]);
+
+        return redirect()->route('usuarios.index')
+            ->with('success', "Solicitud de recuperación de '{$usuario->nombre_completo}' descartada.");
+    }
+
     public function updateRole(Request $request, int $idUsuario)
     {
         $data = $request->validate([

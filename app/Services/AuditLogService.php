@@ -333,6 +333,9 @@ class AuditLogService
             'BLOQUEO_IDOR_COMPROBANTE_AJENO',
             'BLOQUEO_IDOR_MANIPULACION_URL',
             'BLOQUEO_EXCEPCION_INTEGRIDAD_BD',
+            'INTENTO_RECUPERACION_CUENTA_INVALIDA',
+            'RESTABLECIMIENTO_CLAVE_TOKEN_INVALIDO',
+            'RECUPERACION_CLAVE_BLOQUEADA_INTENTOS',
         ];
 
         return match (strtolower($categoria)) {
@@ -367,6 +370,9 @@ class AuditLogService
             'BLOQUEO_IDOR_COMPROBANTE_AJENO',
             'BLOQUEO_IDOR_MANIPULACION_URL',
             'BLOQUEO_EXCEPCION_INTEGRIDAD_BD',
+            'INTENTO_RECUPERACION_CUENTA_INVALIDA',
+            'RESTABLECIMIENTO_CLAVE_TOKEN_INVALIDO',
+            'RECUPERACION_CLAVE_BLOQUEADA_INTENTOS',
         ], true)) {
             return 'Seguridad';
         }
@@ -389,6 +395,13 @@ class AuditLogService
             'CIERRE_SESION' => 'Cierre de sesión',
             'CAMBIO_CONTRASENA_PERFIL' => 'Cambio de contraseña personal',
             'CAMBIO_CONTRASENA_FALLIDO' => 'Intento fallido de cambio de contraseña',
+            'SOLICITUD_RECUPERACION_CLAVE' => 'Solicitud de enlace de recuperación de contraseña',
+            'INTENTO_RECUPERACION_CUENTA_INVALIDA' => 'Intento de recuperación en cuenta inexistente o inactiva',
+            'RESTABLECIMIENTO_CLAVE_EXITOSO' => 'Restablecimiento exitoso de contraseña por correo',
+            'RESTABLECIMIENTO_CLAVE_TOKEN_INVALIDO' => 'Bloqueo por enlace de recuperación inválido o expirado',
+            'RESTABLECIMIENTO_CLAVE_POR_ADMIN' => 'Restablecimiento administrativo a clave temporal',
+            'RECUPERACION_CLAVE_BLOQUEADA_INTENTOS' => 'Código OTP anulado tras máximo de intentos fallidos',
+            'SOLICITUD_DESBLOQUEO_ADMIN' => 'Solicitud formal de restablecimiento enviada a Administración',
             'ACTUALIZACION_PERFIL_PROPIO' => 'Actualización de credenciales personales',
             'ACTUALIZACION_PIN_FIRMA_QF' => 'Actualización de PIN sanitario Q.F.',
             'CAMBIO_PIN_QF_FALLIDO' => 'Intento fallido de cambio de PIN Q.F.',

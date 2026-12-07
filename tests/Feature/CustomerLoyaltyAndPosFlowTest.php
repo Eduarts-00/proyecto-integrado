@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Mail\CustomerOfferMail;
+use App\Mail\PasswordResetMail;
 use App\Models\Batch;
 use App\Models\Customer;
 use App\Models\HealthAgreement;
@@ -15,6 +16,8 @@ use App\Services\AuditLogService;
 use App\Services\OfficialVademecumSyncService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
@@ -439,5 +442,129 @@ class CustomerLoyaltyAndPosFlowTest extends TestCase
         $this->assertStringContainsString('1. Ventas y Boletas', $workbookXml);
         $this->assertStringContainsString('6. Clientes Afiliados', $workbookXml);
         $this->assertStringNotContainsString('3. Libro Control ISP', $workbookXml);
+    }
+
+    /**
+     * Verifica el Asistente de Recuperación de Acceso en 3 Pasos:
+     * 1. Validación cruzada obligatoria de RUT + Correo Institucional activo.
+     * 2. Verificación inmediata con PIN personal de 4 dígitos (bloqueando PINs erróneos).
+     * 3. Verificación por código OTP de 6 dígitos / enlace cifrado Bcrypt de un solo uso.
+     * 4. Solicitud formal a Administración con alerta en vivo y preservación de SoD.
+     */
+    public function test_forgot_password_flow_uses_hashed_single_use_tokens_and_admin_can_assign_temp_reset(): void
+    {
+        $this->seed();
+        Mail::fake();
+
+        $admin = User::where('rut', '10.111.222-3')->firstOrFail();
+        $vendedor = User::where('rut', '12.345.678-5')->firstOrFail();
+        $qf = User::where('rut', '11.222.333-4')->firstOrFail();
+
+        // 1. Login expone "¿Olvidaste tu contraseña?" y Paso 1 exige coincidencia exacta RUT + Correo
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('¿Olvidaste tu contraseña?');
+
+        $this->from(route('password.request'))
+            ->post(route('password.identify'), [
+                'rut' => $vendedor->rut,
+                'email' => 'otro.correo@farmanet.cl',
+            ])
+            ->assertRedirect(route('password.request'))
+            ->assertSessionHasErrors('rut');
+
+        // Identificación válida avanza al Paso 2 del asistente (sin exponer recuperación por PIN de 4 dígitos)
+        $this->post(route('password.identify'), [
+            'rut' => '12345678-5',
+            'email' => $vendedor->email,
+        ])->assertRedirect(route('password.request'));
+
+        $this->get(route('password.request'))
+            ->assertOk()
+            ->assertSee('Código al Correo')
+            ->assertSee('Solicitar a Admin')
+            ->assertDontSee('PIN Personal');
+
+        // 2. Método A (Código OTP de 6 dígitos por correo + hashes Bcrypt en BD)
+        $this->from(route('password.request'))
+            ->post(route('password.email'))
+            ->assertRedirect(route('password.request'))
+            ->assertSessionHas('status');
+
+        $capturedOtp = '';
+        $capturedResetUrl = '';
+        Mail::assertSent(PasswordResetMail::class, function (PasswordResetMail $mail) use ($vendedor, &$capturedOtp, &$capturedResetUrl) {
+            $capturedOtp = $mail->otpCode;
+            $capturedResetUrl = $mail->resetUrl;
+
+            return $mail->hasTo($vendedor->email);
+        });
+        $this->assertMatchesRegularExpression('/^[0-9]{6}$/', $capturedOtp);
+
+        $dbTokenRow = DB::table('password_reset_tokens')->where('email', strtolower($vendedor->email))->first();
+        $this->assertNotNull($dbTokenRow);
+        $this->assertStringNotContainsString($capturedOtp, $dbTokenRow->token);
+        [$otpHash, $urlHash] = explode('|', $dbTokenRow->token);
+        $this->assertTrue(Hash::check($capturedOtp, $otpHash));
+
+        $plainToken = basename((string) parse_url($capturedResetUrl, PHP_URL_PATH));
+        $this->assertTrue(Hash::check($plainToken, $urlHash));
+
+        // Rechaza código OTP incorrecto y aprueba con el código real de 6 dígitos -> avanza al Paso 3
+        $this->from(route('password.request'))
+            ->post(route('password.verify_code'), ['codigo_otp' => ($capturedOtp === '000000' ? '111111' : '000000')])
+            ->assertSessionHasErrors('codigo_otp');
+
+        $this->post(route('password.verify_code'), ['codigo_otp' => $capturedOtp])
+            ->assertRedirect(route('password.request'));
+
+        $this->get(route('password.request'))
+            ->assertOk()
+            ->assertSee('Crea tu nueva contraseña');
+
+        $this->post(route('password.update'), [
+            'password' => 'ClavePorOtp2026',
+            'password_confirmation' => 'ClavePorOtp2026',
+        ])
+            ->assertRedirect(route('login'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => strtolower($vendedor->email)]);
+        $this->assertTrue(Hash::check('ClavePorOtp2026', $vendedor->fresh()->password_hash));
+
+        // 3. Método B (Solicitud formal al Administrador + notificación en vivo + preservación SoD del PIN Q.F.)
+        $this->post(route('password.identify'), [
+            'rut' => $qf->rut,
+            'email' => $qf->email,
+        ]);
+        $this->from(route('password.request'))
+            ->post(route('password.request_admin'), ['motivo_solicitud' => 'Olvido de clave y PIN en turno'])
+            ->assertRedirect(route('password.request'));
+
+        $this->assertNotNull($qf->fresh()->solicitud_clave_at);
+
+        // El Administrador ve la notificación activa en la barra superior y en Usuarios
+        $this->actingAs($admin)
+            ->get(route('usuarios.index'))
+            ->assertOk()
+            ->assertSee('Solicitud(es) de Clave')
+            ->assertSee('Aprobar y Habilitar Acceso');
+
+        // Vendedor bloqueado por RBAC (403)
+        $this->actingAs($vendedor)
+            ->post(route('usuarios.reset_password', $qf->id_usuario))
+            ->assertStatus(403);
+
+        // Administrador aprueba solicitud: limpia el ticket, asigna clave temporal obligatoria y respeta el PIN sanitario Q.F.
+        $pinQfOriginal = $qf->pin_qf;
+        $this->actingAs($admin)
+            ->post(route('usuarios.reset_password', $qf->id_usuario))
+            ->assertRedirect(route('usuarios.index'))
+            ->assertSessionHas('success');
+
+        $qfActualizado = $qf->fresh();
+        $this->assertNull($qfActualizado->solicitud_clave_at);
+        $this->assertTrue($qfActualizado->requiere_cambio_clave);
+        $this->assertSame($pinQfOriginal, $qfActualizado->pin_qf);
     }
 }

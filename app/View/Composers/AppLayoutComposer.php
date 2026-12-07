@@ -44,6 +44,10 @@ class AppLayoutComposer
             ? $this->auditLogService->verifyChainIntegrity()
             : true;
 
+        $pendingPasswordRequestsCount = $role === 'administrador'
+            ? User::where('activo', true)->whereNotNull('solicitud_clave_at')->count()
+            : 0;
+
         $quickSwitchUsers = User::with('rol')
             ->where('activo', true)
             ->where('acceso_rapido', true)
@@ -65,6 +69,7 @@ class AppLayoutComposer
             'lowStockCountLayout',
             'fefoAlertsCountLayout',
             'auditIntegrityLayout',
+            'pendingPasswordRequestsCount',
             'quickSwitchUsers',
             'badgeColors',
         ));

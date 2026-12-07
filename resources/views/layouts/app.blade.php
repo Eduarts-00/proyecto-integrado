@@ -205,6 +205,12 @@
                         <a href="{{ route('usuarios.index') }}"
                            class="flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition {{ request()->routeIs('usuarios.*') ? 'bg-[#1E40AF] text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
                             <span class="flex items-center gap-2.5">👥 Usuarios</span>
+                            @if(($pendingPasswordRequestsCount ?? 0) > 0)
+                                <span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-400 text-slate-950 animate-pulse-badge"
+                                      title="{{ $pendingPasswordRequestsCount }} solicitud(es) de restablecimiento de contraseña">
+                                    {{ $pendingPasswordRequestsCount }}
+                                </span>
+                            @endif
                         </a>
                     @endif
                 </nav>
@@ -366,7 +372,16 @@
                     </a>
                 @endif
 
-                {{-- 4. Alerta Superior si un Log de Auditoría fue alterado manualmente (Solo Administrador) --}}
+                {{-- 4. Alerta Superior de Solicitudes de Recuperación de Clave (Solo Administrador) --}}
+                @if(($pendingPasswordRequestsCount ?? 0) > 0 && $role === 'administrador')
+                    <a href="{{ route('usuarios.index') }}#solicitudes-recuperacion"
+                       class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 text-indigo-900 font-bold text-[11px] animate-pulse-badge transition"
+                       title="Revisar solicitudes de recuperación de contraseña del personal">
+                        🔑 {{ $pendingPasswordRequestsCount }} Solicitud(es) de Clave
+                    </a>
+                @endif
+
+                {{-- 5. Alerta Superior si un Log de Auditoría fue alterado manualmente (Solo Administrador) --}}
                 @if(!$auditIntegrityLayout && $role === 'administrador')
                     <a href="{{ route('usuarios.index') }}#bitacora-auditoria-logs"
                        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white font-bold text-[11px] animate-pulse-badge shadow-sm"
