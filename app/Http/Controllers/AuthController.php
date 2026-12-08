@@ -78,8 +78,13 @@ class AuthController extends Controller
             $request->session()->invalidate();
         }
 
+        if (Auth::check() && Auth::id() !== $user->getAuthIdentifier()) {
+            $request->session()->invalidate();
+        }
+
         Auth::login($user);
         $request->session()->regenerate();
+        $request->session()->regenerateToken();
 
         $this->auditLogService->recordSecurityEvent('LOGIN_EXITOSO', [
             'rol' => $user->role,
@@ -136,8 +141,13 @@ class AuthController extends Controller
             return back()->with('error', "PIN de 4 dígitos incorrecto para cambiar a la sesión de {$user->nombre_completo}.");
         }
 
+        if (Auth::check() && Auth::id() !== $user->getAuthIdentifier()) {
+            $request->session()->invalidate();
+        }
+
         Auth::login($user);
         $request->session()->regenerate();
+        $request->session()->regenerateToken();
 
         $this->auditLogService->recordSecurityEvent('CAMBIO_SESION_TURNO_PIN', [
             'rol' => $user->role,
@@ -148,6 +158,37 @@ class AuthController extends Controller
         return $this->redirectByRole($user)
             ->with('ui_chime', 'login')
             ->with('success', "Sesión iniciada como {$user->nombre_completo} ({$user->role_label}).");
+    }
+
+    /**
+     * Bloquea cualquier intento de cambiar de perfil/sesión escribiendo GET /login/demo/{id}
+     * directamente en la barra de direcciones del navegador sin autenticación por PIN.
+     */
+    public function blockDirectDemoUrlNavigation(Request $request, string $role)
+    {
+        $currentUser = $request->user();
+
+        if ($currentUser) {
+            $this->auditLogService->recordSecurityEvent('BLOQUEO_IDOR_PERFIL_AJENO', [
+                'usuario_autenticado' => $currentUser->nombre_completo,
+                'id_autenticado' => $currentUser->id_usuario,
+                'objetivo_url' => substr($role, 0, 50),
+                'url_intentada' => $request->path(),
+                'detalle' => 'Intento bloqueado de cambiar de sesión/perfil modificando directamente la URL GET /login/demo/...',
+            ], $currentUser);
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'error' => 'Bloqueo de Seguridad Anti-IDOR: No es posible cambiar de perfil mediante manipulación directa de la URL.',
+                ], 403);
+            }
+
+            return redirect()->route('perfil.index')
+                ->with('error', 'Bloqueo de Seguridad Anti-IDOR: No está permitido cambiar de perfil o sesión mediante la URL. El intento fue registrado en la Bitácora de Auditoría.');
+        }
+
+        return redirect()->route('login')
+            ->with('error', 'Para iniciar o cambiar de sesión debe autenticarse con sus credenciales o PIN de seguridad.');
     }
 
     public function validateMFA(Request $request)

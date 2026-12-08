@@ -64,17 +64,31 @@ class SanitizeAndSecureMiddleware
                 if ($rawVal !== null) {
                     $strVal = (string) $rawVal;
                     if (! ctype_digit($strVal) || (int) $strVal < 1 || (float) $strVal > 2147483647) {
+                        $esRutaPerfil = $request->is('perfil*') && $request->user() !== null;
                         try {
-                            app(AuditLogService::class)->recordSecurityEvent('BLOQUEO_IDOR_MANIPULACION_URL', [
-                                'parametro' => $paramName,
-                                'valor_alterado' => substr($strVal, 0, 40),
-                                'ruta' => $request->path(),
-                            ], $request->user());
+                            app(AuditLogService::class)->recordSecurityEvent(
+                                $esRutaPerfil ? 'BLOQUEO_IDOR_PERFIL_AJENO' : 'BLOQUEO_IDOR_MANIPULACION_URL',
+                                [
+                                    'parametro' => $paramName,
+                                    'valor_alterado' => substr($strVal, 0, 40),
+                                    'ruta' => $request->path(),
+                                ],
+                                $request->user()
+                            );
                         } catch (\Throwable) {
                         }
 
                         if ($request->expectsJson()) {
-                            return response()->json(['error' => 'Identificador de recurso en URL inválido o fuera de rango.'], 400);
+                            return response()->json([
+                                'error' => $esRutaPerfil
+                                    ? 'Bloqueo de Seguridad Anti-IDOR: No tiene permiso para acceder a otro perfil.'
+                                    : 'Identificador de recurso en URL inválido o fuera de rango.',
+                            ], $esRutaPerfil ? 403 : 400);
+                        }
+
+                        if ($esRutaPerfil) {
+                            return redirect()->route('perfil.index')
+                                ->with('error', 'Bloqueo de Seguridad Anti-IDOR: Identificador de perfil inválido o alterado en la URL. El intento fue registrado en la Bitácora de Auditoría.');
                         }
 
                         return redirect()->route('login')->with('error', 'Bloqueo de Seguridad: Identificador de URL inválido o alterado.');

@@ -37,6 +37,7 @@ Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:30
 Route::get('/login/csrf', function () {
     return response()->json(['token' => csrf_token()], 200, ['Cache-Control' => 'private, no-store']);
 })->middleware('throttle:45,1,login-csrf:')->name('login.csrf');
+Route::get('/login/demo/{role}', [AuthController::class, 'blockDirectDemoUrlNavigation'])->where('role', '.*')->name('login.demo.block_get');
 Route::post('/login/demo/{role}', [AuthController::class, 'quickLogin'])->middleware('throttle:10,1')->name('login.demo');
 Route::get('/recuperar-contrasena', [PasswordResetController::class, 'showForgotForm'])->name('password.request');
 Route::post('/recuperar-contrasena/identificar', [PasswordResetController::class, 'identifyAccount'])->middleware('throttle:12,1,pwd-identify:')->name('password.identify');
@@ -65,11 +66,14 @@ Route::middleware(['auth'])->group(function () {
      * ------------------------------------------------------------------------ */
     Route::middleware(['role:vendedor,quimico_farmaceutico,bodeguero,administrador'])->group(function () {
         Route::get('/perfil', [UserController::class, 'showProfile'])->name('perfil.index');
-        Route::get('/perfil/{idUsuario}', [UserController::class, 'showProfileById'])->whereNumber('idUsuario')->name('perfil.show_id');
         Route::put('/perfil/password', [UserController::class, 'updateOwnPassword'])->name('perfil.password');
         Route::put('/perfil/primer-ingreso', [UserController::class, 'completeFirstLoginPassword'])->name('perfil.first_login_password');
         Route::put('/perfil/datos', [UserController::class, 'updateOwnProfile'])->name('perfil.update');
         Route::put('/perfil/pin-qf', [UserController::class, 'updateOwnQfPin'])->name('perfil.pin_qf');
+        Route::get('/perfil/{idUsuario}', [UserController::class, 'showProfileById'])->whereNumber('idUsuario')->name('perfil.show_id');
+        Route::any('/perfil/{segmentoIdor}', [UserController::class, 'blockProfileUrlTampering'])->where('segmentoIdor', '.*')->name('perfil.anti_idor_catchall');
+        Route::any('/perfiles/{segmentoIdor?}', [UserController::class, 'blockProfileUrlTampering'])->where('segmentoIdor', '.*')->name('perfiles.anti_idor');
+        Route::any('/usuario/{segmentoIdor?}', [UserController::class, 'blockProfileUrlTampering'])->where('segmentoIdor', '.*')->name('usuario.anti_idor');
     });
 
     /* ------------------------------------------------------------------------
@@ -203,6 +207,11 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/usuarios/{idUsuario}/solicitud-clave', [UserController::class, 'dismissPasswordRequest'])->whereNumber('idUsuario')->name('usuarios.dismiss_password_request');
         Route::patch('/usuarios/{idUsuario}/acceso-rapido', [UserController::class, 'toggleQuickAccess'])->whereNumber('idUsuario')->name('usuarios.toggle_quick_access');
     });
+
+    // Bloqueo Anti-IDOR sobre navegación GET directa a /usuarios/{id_o_rut} en la barra de direcciones
+    Route::get('/usuarios/{segmentoIdor}', [UserController::class, 'blockDirectUserUrlAccess'])
+        ->where('segmentoIdor', '^(?!logs(?:/|$)).+')
+        ->name('usuarios.anti_idor_get');
 });
 
 // Ruta comodín de respaldo: cualquier dirección inexistente redirige limpiamente al inicio sin exponer pantallas 404

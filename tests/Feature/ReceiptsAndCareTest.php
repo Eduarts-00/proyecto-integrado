@@ -529,41 +529,114 @@ class ReceiptsAndCareTest extends TestCase
     }
 
     /**
-     * Verifica la protección Anti-IDOR (Insecure Direct Object Reference):
-     * Si el usuario 1 intenta cambiar el número en la URL (ej. /perfil/2 o /perfil?id_usuario=2)
-     * para ver el perfil del usuario 2, el sistema bloquea el acceso, mantiene la sesión del usuario 1
-     * y registra el intento en la Bitácora de Auditoría.
+     * Verifica la protección integral Anti-IDOR (Insecure Direct Object Reference — OWASP A01:2021):
+     * Cualquier intento de saltar o alterar otro perfil manipulando segmentos de ruta (/perfil/2, /perfil/0,
+     * /perfil/-2, /perfil/{rut}, /perfil/administrador, /usuarios/2, /login/demo/2), query strings
+     * (?id_usuario=2, ?id_usuario[]=2, ?id=1abc, ?rut=..., ?email=..., ?rol=administrador) o inyectando
+     * campos de identidad/rol en formularios PUT /perfil/* queda bloqueado, preserva intacta la sesión
+     * original y sella el evento en la Bitácora Forense SHA-256.
      */
     public function test_anti_idor_url_tampering_blocks_access_to_other_user_profile_and_records_audit_log(): void
     {
         $this->seed();
 
-        $usuario1 = User::where('rut', '12.345.678-5')->firstOrFail(); // Ana Torres
-        $usuario2 = User::where('rut', '11.222.333-4')->firstOrFail(); // Químico Carlos Vega
+        $usuario1 = User::where('rut', '12.345.678-5')->firstOrFail(); // Ana Torres (#1 - Vendedor)
+        $usuario2 = User::where('rut', '11.222.333-4')->firstOrFail(); // Químico Carlos Vega (#2)
+        $admin = User::where('rut', '10.111.222-3')->firstOrFail();    // María Salinas (#4 - Admin)
 
-        // 1. Usuario 1 cambia la URL a /perfil/{id_usuario_2} -> Bloqueado por Anti-IDOR
+        // 1. Manipulación de segmentos de ruta numéricos, fuera de rango, negativos, por RUT, rol o subrutas
+        foreach ([
+            '/perfil/'.$usuario2->id_usuario,
+            '/perfil/0',
+            '/perfil/-2',
+            '/perfil/'.$admin->rut,
+            '/perfil/administrador',
+            '/perfil/'.$usuario2->id_usuario.'/datos',
+            '/perfiles/'.$usuario2->id_usuario,
+            '/usuario/'.$usuario2->id_usuario,
+            '/usuarios/'.$usuario2->id_usuario,
+            '/login/demo/'.$admin->id_usuario,
+        ] as $tamperedPath) {
+            $this->actingAs($usuario1)
+                ->get($tamperedPath)
+                ->assertRedirect(route('perfil.index'))
+                ->assertSessionHas('error');
+
+            $this->assertSame($usuario1->id_usuario, auth()->id());
+        }
+
+        // 2. Manipulación de query string (incluyendo bypass de arreglo ?id_usuario[]=2, alfanumérico, RUT, email y rol)
+        foreach ([
+            '/perfil?id_usuario='.$usuario2->id_usuario,
+            '/perfil?id_usuario[]='.$usuario2->id_usuario,
+            '/perfil?id='.$usuario1->id_usuario.'abc',
+            '/perfil?user='.$admin->id_usuario,
+            '/perfil?rut='.urlencode($admin->rut),
+            '/perfil?email='.urlencode($usuario2->email),
+            '/perfil?rol=administrador',
+        ] as $tamperedQueryUrl) {
+            $this->actingAs($usuario1)
+                ->get($tamperedQueryUrl)
+                ->assertRedirect(route('perfil.index'))
+                ->assertSessionHas('error');
+        }
+
+        // 3. Manipulación de métodos PUT e inyección de id_usuario ajeno o id_rol en formularios de Mi Perfil
+        $nombreOriginalUsuario2 = $usuario2->nombre_completo;
+        $rolOriginalUsuario1 = $usuario1->id_rol;
+
         $this->actingAs($usuario1)
-            ->get('/perfil/'.$usuario2->id_usuario)
+            ->put('/perfil/'.$usuario2->id_usuario, [
+                'nombre_completo' => 'Intento Suplantado',
+                'email' => 'suplantado@farmanet.cl',
+            ])
             ->assertRedirect(route('perfil.index'))
             ->assertSessionHas('error');
 
-        // 2. Usuario 1 intenta inyectar ?id_usuario={id_usuario_2} en la URL -> Bloqueado por Anti-IDOR
         $this->actingAs($usuario1)
-            ->get('/perfil?id_usuario='.$usuario2->id_usuario)
+            ->put(route('perfil.update'), [
+                'id_usuario' => $usuario2->id_usuario,
+                'nombre_completo' => 'Intento Suplantado',
+                'email' => $usuario1->email,
+            ])
             ->assertRedirect(route('perfil.index'))
             ->assertSessionHas('error');
 
-        // 3. Al cargar su perfil, sigue viendo únicamente sus propios datos (Ana Torres) y nunca los del Usuario 2
+        $this->actingAs($usuario1)
+            ->put(route('perfil.update'), [
+                'id_rol' => $admin->id_rol,
+                'nombre_completo' => $usuario1->nombre_completo,
+                'email' => $usuario1->email,
+            ])
+            ->assertRedirect(route('perfil.index'))
+            ->assertSessionHas('error');
+
+        $this->assertSame($nombreOriginalUsuario2, $usuario2->fresh()->nombre_completo);
+        $this->assertSame($rolOriginalUsuario1, $usuario1->fresh()->id_rol);
+
+        // 4. Normalización canónica: si escribe su propio ID (/perfil/1 o /perfil?id=1), limpia la URL a /perfil sin exponer IDs
+        $this->actingAs($usuario1)
+            ->get('/perfil/'.$usuario1->id_usuario)
+            ->assertRedirect(route('perfil.index'));
+
+        $this->actingAs($usuario1)
+            ->get('/perfil?id='.$usuario1->id_usuario)
+            ->assertRedirect(route('perfil.index'));
+
+        // 5. Al cargar su perfil, sigue viendo únicamente sus propios datos (Ana Torres) y nunca los de terceros
         $this->actingAs($usuario1)
             ->get(route('perfil.index'))
             ->assertOk()
             ->assertSee('Ana Torres')
-            ->assertDontSee('carlos.vega@farmanet.cl');
+            ->assertDontSee('carlos.vega@farmanet.cl')
+            ->assertDontSee('maria.salinas@farmanet.cl');
 
-        // 4. El intento quedó sellado en la Bitácora de Auditoría bajo la categoría de Seguridad
-        $logsSeguridad = app(AuditLogService::class)->getFilteredLogs(['categoria' => 'seguridad']);
+        // 6. Todos los intentos quedaron sellados en la Bitácora de Auditoría con integridad SHA-256 válida
+        $auditService = app(AuditLogService::class);
+        $logsSeguridad = $auditService->getFilteredLogs(['categoria' => 'seguridad']);
         $eventos = array_column($logsSeguridad, 'evento');
         $this->assertContains('BLOQUEO_IDOR_PERFIL_AJENO', $eventos);
+        $this->assertTrue($auditService->getIntegrityReport()['is_valid']);
     }
 
     /**

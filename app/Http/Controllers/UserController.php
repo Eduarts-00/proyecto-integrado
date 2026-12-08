@@ -77,23 +77,8 @@ class UserController extends Controller
         /** @var User $user */
         $user = $request->user()->loadMissing('rol');
 
-        // Protección Anti-IDOR: si alguien intenta inyectar ?id=2, ?id_usuario=2 o ?user_id=2 en la URL
-        foreach (['id', 'id_usuario', 'user_id', 'usuario_id'] as $paramKey) {
-            if ($request->query->has($paramKey)) {
-                $requestedId = (int) $request->query($paramKey);
-                if ($requestedId !== (int) $user->id_usuario) {
-                    $this->auditLogService->recordSecurityEvent('BLOQUEO_IDOR_PERFIL_AJENO', [
-                        'usuario_autenticado' => $user->nombre_completo,
-                        'id_autenticado' => $user->id_usuario,
-                        'id_objetivo_url' => $requestedId,
-                        'parametro_manipulado' => $paramKey,
-                        'url_intentada' => $request->fullUrl(),
-                    ], $user);
-
-                    return redirect()->route('perfil.index')
-                        ->with('error', 'Bloqueo de Seguridad Anti-IDOR: No está permitido consultar ni cambiar al perfil de otro usuario modificando el número en la URL. El intento ha sido registrado en auditoría.');
-                }
-            }
+        if ($idorResponse = $this->guardAgainstProfileIdor($request, $user, isMutation: false)) {
+            return $idorResponse;
         }
 
         $misLogs = array_slice(
@@ -116,25 +101,211 @@ class UserController extends Controller
         $user = $request->user();
 
         if ($idUsuario !== (int) $user->id_usuario) {
-            $this->auditLogService->recordSecurityEvent('BLOQUEO_IDOR_PERFIL_AJENO', [
-                'usuario_autenticado' => $user->nombre_completo,
-                'id_autenticado' => $user->id_usuario,
-                'id_objetivo_url' => $idUsuario,
-                'url_intentada' => $request->path(),
-                'detalle' => "Intento bloqueado: el usuario #{$user->id_usuario} intentó cambiar el número de la URL a /perfil/{$idUsuario}",
-            ], $user);
+            return $this->denyProfileIdor(
+                $request,
+                $user,
+                'idUsuario',
+                (string) $idUsuario,
+                "Intento bloqueado: el usuario #{$user->id_usuario} intentó cambiar el número de la URL a /perfil/{$idUsuario}"
+            );
+        }
 
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'error' => 'Bloqueo de Seguridad Anti-IDOR: No tiene permiso para acceder al perfil de otro usuario.',
-                ], 403);
-            }
-
-            return redirect()->route('perfil.index')
-                ->with('error', 'Bloqueo de Seguridad Anti-IDOR: No está permitido acceder al perfil de otro usuario cambiando el número en la URL. El intento fue registrado en la Bitácora de Auditoría.');
+        if ($idorResponse = $this->guardAgainstProfileIdor($request, $user, isMutation: false)) {
+            return $idorResponse;
         }
 
         return redirect()->route('perfil.index');
+    }
+
+    /**
+     * Intercepta cualquier intento de manipulación de ruta no numérica, negativa, por RUT, correo,
+     * rol o subruta bajo /perfil/{...}, /perfiles/{...} o /usuario/{...} (ej. /perfil/10.111.222-3,
+     * /perfil/administrador, /perfil/-2, PUT /perfil/2), bloqueando y sellando el evento en auditoría.
+     */
+    public function blockProfileUrlTampering(Request $request, ?string $segmentoIdor = null)
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $valorSegmento = trim((string) ($segmentoIdor ?? ''));
+
+        // Si el funcionario escribió su propio RUT exacto en GET /perfil/{su_rut}, normalizar a la URL canónica sin IDs
+        if (
+            $request->isMethod('GET')
+            && $request->is('perfil/*')
+            && $valorSegmento !== ''
+            && ! str_contains($valorSegmento, '/')
+            && RutValidator::format(strtoupper($valorSegmento)) === $user->rut
+        ) {
+            return redirect()->route('perfil.index');
+        }
+
+        return $this->denyProfileIdor(
+            $request,
+            $user,
+            'ruta_perfil',
+            $valorSegmento !== '' ? $valorSegmento : $request->path(),
+            "Intento bloqueado de manipulación de ruta de perfil ({$request->method()} /{$request->path()})"
+        );
+    }
+
+    /**
+     * Bloquea intentos de navegación GET directa a /usuarios/{id_o_rut} en la barra de direcciones
+     * para impedir enumeración o salto entre fichas de personal mediante modificación de URL.
+     */
+    public function blockDirectUserUrlAccess(Request $request, string $segmentoIdor)
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $user->loadMissing('rol');
+
+        if ($user->role !== 'administrador') {
+            return $this->denyProfileIdor(
+                $request,
+                $user,
+                'ruta_usuarios',
+                $segmentoIdor,
+                "Intento bloqueado: funcionario sin rol administrador intentó consultar GET /{$request->path()}"
+            );
+        }
+
+        return redirect()->route('usuarios.index');
+    }
+
+    /**
+     * Guardia centralizada Anti-IDOR (OWASP A01:2021) para todas las operaciones de Mi Perfil:
+     * bloquea arreglos (?id_usuario[]=2), conversiones numéricas laxas (?id=1abc), identificadores
+     * ajenos (ID, RUT, correo) o parámetros de escalamiento de privilegios (rol, id_rol, activo)
+     * inyectados tanto en la query string de la URL como en el cuerpo de formularios PUT/POST.
+     */
+    private function guardAgainstProfileIdor(
+        Request $request,
+        User $user,
+        bool $isMutation = false,
+        bool $allowOwnEmailInBody = false
+    ) {
+        $sources = $isMutation
+            ? array_replace($request->request->all(), $request->query->all())
+            : $request->query->all();
+
+        $hasRedundantOwnParam = false;
+
+        // 1. Parámetros de identificador de usuario: deben ser escalares numéricos puros e idénticos al ID en sesión
+        foreach (['id', 'id_usuario', 'user_id', 'usuario_id', 'uid', 'user', 'usuario', 'perfil'] as $idKey) {
+            if (array_key_exists($idKey, $sources)) {
+                $raw = $sources[$idKey];
+                $clean = is_scalar($raw) ? trim((string) $raw) : '';
+
+                if ($isMutation || $clean === '' || ! ctype_digit($clean) || (int) $clean !== (int) $user->id_usuario) {
+                    return $this->denyProfileIdor(
+                        $request,
+                        $user,
+                        $idKey,
+                        is_scalar($raw) ? (string) $raw : json_encode($raw),
+                        "Intento bloqueado de inyectar parámetro '{$idKey}' en {$request->method()} /{$request->path()}"
+                    );
+                }
+
+                $hasRedundantOwnParam = true;
+            }
+        }
+
+        // 2. Parámetros de identidad legal (RUT / RUN): inmutables en formularios y prohibidos hacia terceros en URL
+        foreach (['rut', 'run'] as $rutKey) {
+            if (array_key_exists($rutKey, $sources)) {
+                $raw = $sources[$rutKey];
+                $formatted = is_scalar($raw) ? RutValidator::format(strtoupper(trim((string) $raw))) : '';
+
+                if ($isMutation || $formatted === '' || strcasecmp($formatted, (string) $user->rut) !== 0) {
+                    return $this->denyProfileIdor(
+                        $request,
+                        $user,
+                        $rutKey,
+                        is_scalar($raw) ? (string) $raw : json_encode($raw),
+                        "Intento bloqueado de manipular '{$rutKey}' en {$request->method()} /{$request->path()}"
+                    );
+                }
+
+                $hasRedundantOwnParam = true;
+            }
+        }
+
+        // 3. Parámetros de correo en la URL (?email=otro@...) o en endpoints donde el correo no es editable
+        foreach (['email', 'correo'] as $mailKey) {
+            $inQuery = $request->query->has($mailKey);
+            $inBody = ! $allowOwnEmailInBody && array_key_exists($mailKey, $sources);
+
+            if ($inQuery || $inBody) {
+                $raw = $inQuery ? $request->query($mailKey) : $sources[$mailKey];
+                $cleanMail = is_scalar($raw) ? strtolower(trim((string) $raw)) : '';
+
+                if ($isMutation || $cleanMail === '' || $cleanMail !== strtolower((string) $user->email)) {
+                    return $this->denyProfileIdor(
+                        $request,
+                        $user,
+                        $mailKey,
+                        is_scalar($raw) ? (string) $raw : json_encode($raw),
+                        "Intento bloqueado de referenciar correo ajeno '{$mailKey}' en {$request->method()} /{$request->path()}"
+                    );
+                }
+
+                $hasRedundantOwnParam = true;
+            }
+        }
+
+        // 4. Parámetros de escalamiento de rol o estado de cuenta en Mi Perfil
+        foreach (['rol', 'role', 'id_rol', 'activo'] as $privKey) {
+            if (array_key_exists($privKey, $sources)) {
+                $raw = $sources[$privKey];
+
+                return $this->denyProfileIdor(
+                    $request,
+                    $user,
+                    $privKey,
+                    is_scalar($raw) ? (string) $raw : json_encode($raw),
+                    "Intento bloqueado de inyectar parámetro de privilegio '{$privKey}' en Mi Perfil"
+                );
+            }
+        }
+
+        // Si en GET /perfil agregó su propio ?id=1, limpiar la barra de direcciones redirigiendo a /perfil canónico
+        if (! $isMutation && $hasRedundantOwnParam) {
+            return redirect()->route('perfil.index');
+        }
+
+        return null;
+    }
+
+    private function denyProfileIdor(
+        Request $request,
+        User $user,
+        string $parametro,
+        string $valorObjetivo,
+        string $detalle
+    ) {
+        $objetivoSanitizado = trim($valorObjetivo);
+        if (str_contains($objetivoSanitizado, '@')) {
+            [$localPart, $domainPart] = explode('@', $objetivoSanitizado, 2);
+            $objetivoSanitizado = mb_substr($localPart, 0, 1).'•••@'.$domainPart;
+        }
+
+        $this->auditLogService->recordSecurityEvent('BLOQUEO_IDOR_PERFIL_AJENO', [
+            'usuario_autenticado' => $user->nombre_completo,
+            'id_autenticado' => $user->id_usuario,
+            'parametro_manipulado' => $parametro,
+            'id_objetivo_url' => mb_substr($objetivoSanitizado, 0, 80),
+            'metodo_http' => $request->method(),
+            'url_intentada' => '/'.mb_substr(ltrim($request->path(), '/'), 0, 160),
+            'detalle' => $detalle,
+        ], $user);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'error' => 'Bloqueo de Seguridad Anti-IDOR: No tiene permiso para acceder ni modificar el perfil de otro usuario.',
+            ], 403);
+        }
+
+        return redirect()->route('perfil.index')
+            ->with('error', 'Bloqueo de Seguridad Anti-IDOR: No está permitido consultar ni modificar otro perfil alterando la URL o los parámetros de identidad. El intento fue sellado en la Bitácora de Auditoría.');
     }
 
     /**
@@ -145,6 +316,10 @@ class UserController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+
+        if ($idorResponse = $this->guardAgainstProfileIdor($request, $user, isMutation: true)) {
+            return $idorResponse;
+        }
 
         $data = $request->validate([
             'current_password' => ['required', 'string', 'min:4', 'max:64'],
@@ -208,6 +383,10 @@ class UserController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+
+        if ($idorResponse = $this->guardAgainstProfileIdor($request, $user, isMutation: true)) {
+            return $idorResponse;
+        }
         $esQuimico = $user->role === 'quimico_farmaceutico';
 
         $rules = [
@@ -281,6 +460,10 @@ class UserController extends Controller
         /** @var User $user */
         $user = $request->user();
 
+        if ($idorResponse = $this->guardAgainstProfileIdor($request, $user, isMutation: true, allowOwnEmailInBody: true)) {
+            return $idorResponse;
+        }
+
         $request->merge([
             'email' => strtolower(trim((string) $request->input('email', ''))),
             'nombre_completo' => (string) preg_replace('/\s+/u', ' ', trim((string) $request->input('nombre_completo', ''))),
@@ -336,6 +519,10 @@ class UserController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+
+        if ($idorResponse = $this->guardAgainstProfileIdor($request, $user, isMutation: true)) {
+            return $idorResponse;
+        }
 
         if ($user->role !== 'quimico_farmaceutico') {
             abort(403, 'Solo el Químico Farmacéutico titular o de turno posee PIN de firma sanitaria ISP.');
